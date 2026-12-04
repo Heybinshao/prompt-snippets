@@ -888,7 +888,7 @@ function resolveTargetHostKey(sid) {
   return fallback
 }
 
-function useComposerHostClaim(isOpen) {
+function useComposerHostClaim() {
   const session = typeof useComposerSession === 'function' ? useComposerSession() : { sessionId: null, storedSessionId: null }
   const sessionRef = useRef(session)
   sessionRef.current = session
@@ -904,7 +904,7 @@ function useComposerHostClaim(isOpen) {
   }, [])
 
   const targetKey = useValue($activeHostKey)
-  return isOpen && (targetKey === idRef.current || (targetKey === null && mountedHosts.keys().next().value === idRef.current))
+  return targetKey === idRef.current || (targetKey === null && mountedHosts.keys().next().value === idRef.current)
 }
 
 // ── Keybind constants & live display helpers ──────────────────────────────
@@ -1909,11 +1909,11 @@ function SnippetForm({ draft, onDraft, t, onSubmit }) {
 
 // ── QuickPicker (1:1 parity with official `/` trigger-popover drawer) ─────
 
-function QuickPicker() {
+function QuickPicker({ claimed }) {
   const t = usePluginI18n(ID)
   const open = useValue($quickOpen)
   const version = useValue($snippetsVersion)
-  const show = useComposerHostClaim(open)
+  const show = Boolean(open && claimed)
 
   const [query, setQuery] = useState('')
   const [active, setActive] = useState(0)
@@ -2200,10 +2200,10 @@ function QuickPicker() {
 
 // ── ManagerDialog (80vw × 80vh Master-Detail Redesign) ────────────────────
 
-function ManagerDialog() {
+function ManagerDialog({ claimed }) {
   const open = useValue($managerOpen)
   const pendingNewText = useValue($pendingNewText)
-  const show = useComposerHostClaim(open)
+  const show = Boolean(open && claimed)
   const t = usePluginI18n(ID)
 
   const [list, setList] = useState([])
@@ -3640,6 +3640,18 @@ function ManagerDialog() {
   })
 }
 
+// Single composer.top host component per mounted composer surface: claims the
+// active slot ONCE so ManagerDialog and QuickPicker share the same host id
+// (calling useComposerHostClaim separately in each child gave them different
+// ids, causing ManagerDialog to shadow QuickPicker on resolveTargetHostKey).
+function SnippetsComposerHost() {
+  const claimed = useComposerHostClaim()
+  return jsxs('span', {
+    style: { display: 'contents' },
+    children: [jsx(ManagerDialog, { claimed }, 'mgr'), jsx(QuickPicker, { claimed }, 'qp')]
+  })
+}
+
 // ── Plugin Entry Point ────────────────────────────────────────────────────
 
 export default {
@@ -3719,16 +3731,12 @@ export default {
 
     registerStaticContributions()
 
-    // Composer.top contribution host: renders QuickPicker (full-width popover)
-    // and ManagerDialog (80vw×80vh modal), strictly scoped to one active host.
+    // Composer.top contribution host: renders one shared SnippetsComposerHost
+    // per visible composer so ManagerDialog and QuickPicker share one host id.
     ctx.register({
       id: 'snippets-manager-host',
       area: COMPOSER_AREAS.top,
-      render: () =>
-        jsxs('span', {
-          style: { display: 'contents' },
-          children: [jsx(ManagerDialog, {}), jsx(QuickPicker, {})]
-        })
+      render: () => jsx(SnippetsComposerHost, {})
     })
 
     // Re-evaluate register-time strings when app language switches live.

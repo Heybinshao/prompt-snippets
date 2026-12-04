@@ -241,6 +241,12 @@ test('plugin register directly registers ctrl+s, wires palette action, and conte
   const kb = registered.find(r => r.area === 'keybinds')
   assert.deepEqual(kb.data.defaults, ['ctrl+s'])
 
+  // composer.top renders ONE shared host wrapper (not separate competing hosts)
+  const topSlot = registered.find(r => r.area === 'composer.top')
+  const hostTree = topSlot.render()
+  assert.equal(typeof hostTree.type, 'function')
+  assert.equal(hostTree.type.name, 'SnippetsComposerHost')
+
   // Palette entry links to action id so ⌘K displays the live shortcut
   const pal = registered.find(r => r.area === 'palette')
   assert.equal(pal.data.action, 'prompt-snippets.openManager')
