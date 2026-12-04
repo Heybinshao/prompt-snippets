@@ -1,7 +1,7 @@
 name: prompt-snippets
-version: 1.9.1
+version: 2.0.0
 requires_hermes: ">=0.21.5"
-description: "Prompt snippet library for the Hermes Desktop composer: a quick-pick overlay styled after the app's own slash menu (ships with Ctrl+S, rebindable), plus a management view with drag reordering, group tags, batch select, and merge/overwrite import/export. Inserts into the focused session, not the active one."
+description: "Prompt snippet library for the Hermes Desktop composer: an official `/` drawer-matched quick-picker (ships with Ctrl+S, rebindable), plus an 80% viewport Master-Detail manager with template variables ({{draft}}/{{clipboard}}/{{date}}/{{time}}), Markdown preview, pinning, duplicate, drag reordering, multi-term & #tag search, batch actions, file/clipboard import/export, and right-click Save as Snippet."
 author: Heybinshao
 license: CC-BY-NC-4.0
 homepage: https://github.com/Heybinshao/prompt-snippets
