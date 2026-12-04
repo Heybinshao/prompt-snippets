@@ -907,6 +907,22 @@ function useComposerHostClaim(isOpen) {
   return isOpen && (targetKey === idRef.current || (targetKey === null && mountedHosts.keys().next().value === idRef.current))
 }
 
+// ── Keybind constants & live display helpers ──────────────────────────────
+const KEYBIND_OFFICIAL_KEY = 'hermes.desktop.keybinds'
+const KEYBIND_ACTION_ID = 'prompt-snippets.openManager'
+const DEFAULT_QUICK_KEYBINDS = ['ctrl+s']
+
+function readOfficialKeybindMap() {
+  try {
+    const raw = localStorage.getItem(KEYBIND_OFFICIAL_KEY)
+    if (!raw) return null
+    const parsed = JSON.parse(raw)
+    return parsed && typeof parsed === 'object' ? parsed : null
+  } catch {
+    return null
+  }
+}
+
 export function formatComboToKeys(combo, isMac = typeof navigator !== 'undefined' && /mac/i.test(navigator.platform || navigator.userAgent || '')) {
   if (typeof combo !== 'string' || !combo.trim()) return []
   const parts = combo.toLowerCase().split('+').filter(Boolean)
@@ -930,8 +946,7 @@ function getEffectiveQuickCombos() {
   if (official && Object.hasOwn(official, KEYBIND_ACTION_ID) && Array.isArray(official[KEYBIND_ACTION_ID])) {
     return official[KEYBIND_ACTION_ID]
   }
-  if (Array.isArray(keybindBackup)) return keybindBackup
-  return ['ctrl+s']
+  return DEFAULT_QUICK_KEYBINDS
 }
 
 function handleQuickShortcut() {
@@ -972,41 +987,6 @@ function openQuickView() {
   }
   $managerOpen.set(false)
   $quickOpen.set(true)
-}
-
-// ── Keybind backup (compatibility safety net for older Hermes <0.21.x) ────
-const KEYBIND_OFFICIAL_KEY = 'hermes.desktop.keybinds'
-const KEYBIND_BACKUP_KEY = 'keybind-backup-v1'
-const KEYBIND_ACTION_ID = 'prompt-snippets.openManager'
-// undefined = never customized (ship ['ctrl+s']); [] = explicitly cleared; string[] = custom combo
-let keybindBackup = undefined
-
-function readOfficialKeybindMap() {
-  try {
-    const raw = localStorage.getItem(KEYBIND_OFFICIAL_KEY)
-    if (!raw) return null
-    const parsed = JSON.parse(raw)
-    return parsed && typeof parsed === 'object' ? parsed : null
-  } catch {
-    return null
-  }
-}
-
-function syncKeybindBackup() {
-  if (!store) return
-  const official = readOfficialKeybindMap()
-  const officialCombo = official && Object.hasOwn(official, KEYBIND_ACTION_ID) ? official[KEYBIND_ACTION_ID] : undefined
-
-  if (Array.isArray(officialCombo)) {
-    keybindBackup = officialCombo
-    store.set(KEYBIND_BACKUP_KEY, officialCombo)
-    return
-  }
-
-  const backup = store.get(KEYBIND_BACKUP_KEY, null)
-  if (Array.isArray(backup)) {
-    keybindBackup = backup
-  }
 }
 
 function notifyCorrupted() {
@@ -1105,7 +1085,7 @@ const LEFT_CONTROLS_STYLE = {
 const LEFT_LIST_STYLE = {
   display: 'flex',
   flexDirection: 'column',
-  gap: '6px',
+  gap: '8px',
   flex: 1,
   minHeight: 0,
   overflowY: 'auto',
@@ -1233,9 +1213,9 @@ const ROW_BASE_STYLE = {
   display: 'flex',
   width: '100%',
   alignItems: 'center',
-  gap: '8px',
+  gap: '10px',
   borderRadius: 'calc(var(--radius-scalar) * 0.5rem)',
-  padding: '8px 10px',
+  padding: '10px 12px',
   textAlign: 'left',
   background: 'transparent',
   color: 'var(--ui-text-secondary)',
@@ -1256,7 +1236,7 @@ const ROW_SELECTED_STYLE = {
 const ROW_LABEL_STYLE = {
   fontSize: '0.8125rem',
   fontWeight: 500,
-  lineHeight: 1.35,
+  lineHeight: 1.4,
   color: 'var(--foreground)',
   minWidth: 0,
   flex: 1,
@@ -1272,14 +1252,60 @@ const ROW_LABEL_OFF_STYLE = {
 }
 
 const ROW_DESC_STYLE = {
-  fontSize: '0.7rem',
-  lineHeight: 1.35,
+  fontSize: '0.72rem',
+  lineHeight: 1.45,
   color: 'var(--ui-text-tertiary)',
   overflow: 'hidden',
   whiteSpace: 'nowrap',
   textOverflow: 'ellipsis',
-  minWidth: 0,
-  flex: 1
+  minWidth: 0
+}
+
+// Dedicated row-level tag pill: CJK-friendly 11px + 1.45 line-height + crisp
+// hairline border so tags stay legible on both recessed rail & active row.
+const ROW_TAG_ROW_STYLE = {
+  display: 'flex',
+  alignItems: 'center',
+  flexWrap: 'wrap',
+  gap: '5px',
+  marginTop: '2px'
+}
+
+const ROW_TAG_STYLE = {
+  display: 'inline-flex',
+  alignItems: 'center',
+  flexShrink: 0,
+  maxWidth: '96px',
+  overflow: 'hidden',
+  whiteSpace: 'nowrap',
+  textOverflow: 'ellipsis',
+  padding: '1px 6px',
+  borderRadius: '4px',
+  border: '1px solid var(--ui-stroke-tertiary)',
+  background: 'color-mix(in srgb, var(--ui-bg-elevated) 72%, transparent)',
+  color: 'var(--ui-text-secondary)',
+  fontSize: '0.6875rem',
+  fontWeight: 500,
+  lineHeight: 1.45
+}
+
+const ROW_TAG_MORE_STYLE = {
+  ...ROW_TAG_STYLE,
+  color: 'var(--ui-text-tertiary)',
+  background: 'transparent'
+}
+
+const ROW_OFF_BADGE_STYLE = {
+  display: 'inline-flex',
+  alignItems: 'center',
+  flexShrink: 0,
+  padding: '1px 6px',
+  borderRadius: '4px',
+  border: '1px solid var(--ui-stroke-tertiary)',
+  color: 'var(--ui-text-tertiary)',
+  fontSize: '0.6875rem',
+  fontWeight: 400,
+  lineHeight: 1.4
 }
 
 const DRAG_HANDLE_STYLE = {
@@ -1412,7 +1438,6 @@ function SnippetRow({
 
   const tags = snippet.tags || []
   const off = snippet.enabled === false
-  const hasSub = Boolean(snippet.description || tags.length > 0)
 
   return jsxs('div', {
     ref: rowRef,
@@ -1429,7 +1454,7 @@ function SnippetRow({
             zIndex: 10
           }
         : null),
-      transform: shift && !pointerDragging ? `translateY(calc(${shift} * (100% + 6px)))` : undefined,
+      transform: shift && !pointerDragging ? `translateY(calc(${shift} * (100% + 8px)))` : undefined,
       transition: document.body.dataset.snippetsCommitting ? 'none' : 'background-color 100ms ease-out, transform 150ms ease'
     },
     onMouseEnter: () => {
@@ -1463,7 +1488,7 @@ function SnippetRow({
       jsxs(
         'div',
         {
-          style: { display: 'flex', flexDirection: 'column', gap: '4px', minWidth: 0, flex: 1 },
+          style: { display: 'flex', flexDirection: 'column', gap: '5px', minWidth: 0, flex: 1 },
           children: [
             jsxs(
               'div',
@@ -1473,47 +1498,36 @@ function SnippetRow({
                   snippet.pinned
                     ? jsx(Codicon, {
                         name: 'pinned',
-                        size: '0.72rem',
+                        size: '0.75rem',
                         style: { color: 'var(--primary)', flexShrink: 0 }
                       }, 'pin')
                     : null,
                   jsx('span', { style: off ? ROW_LABEL_OFF_STYLE : ROW_LABEL_STYLE, children: snippet.label }, 'lbl'),
                   off
-                    ? jsx(Badge, { variant: 'outline', size: 'xs', children: t('manage.off') }, 'off')
+                    ? jsx('span', { style: ROW_OFF_BADGE_STYLE, children: t('manage.off') }, 'off')
                     : null
                 ]
               },
               'top'
             ),
-            hasSub
+            snippet.description
+              ? jsx('div', { style: ROW_DESC_STYLE, children: snippet.description }, 'desc')
+              : null,
+            tags.length > 0
               ? jsxs(
                   'div',
                   {
-                    style: { display: 'flex', alignItems: 'center', gap: '6px', minWidth: 0 },
+                    style: ROW_TAG_ROW_STYLE,
                     children: [
-                      snippet.description
-                        ? jsx('span', { style: ROW_DESC_STYLE, children: snippet.description }, 'desc')
-                        : null,
-                      tags.length > 0
-                        ? jsxs(
-                            'span',
-                            {
-                              style: { display: 'inline-flex', alignItems: 'center', gap: '4px', flexShrink: 0 },
-                              children: [
-                                ...tags.slice(0, 2).map(tag =>
-                                  jsx(Badge, { variant: 'muted', size: 'xs', children: tag }, tag)
-                                ),
-                                tags.length > 2
-                                  ? jsx(Badge, { variant: 'muted', size: 'xs', children: `+${tags.length - 2}` }, 'more')
-                                  : null
-                              ]
-                            },
-                            'tags'
-                          )
+                      ...tags.slice(0, 3).map(tag =>
+                        jsx('span', { style: ROW_TAG_STYLE, title: tag, children: tag }, tag)
+                      ),
+                      tags.length > 3
+                        ? jsx('span', { style: ROW_TAG_MORE_STYLE, children: `+${tags.length - 3}` }, 'more')
                         : null
                     ]
                   },
-                  'sub'
+                  'tags'
                 )
               : null
           ]
@@ -3643,8 +3657,6 @@ export default {
     ti18nStatic = ti18n
 
     const registerStaticContributions = () => {
-      syncKeybindBackup()
-
       // Composer "+" menu row
       ctx.register({
         id: 'my-snippets-menu-row',
@@ -3656,29 +3668,29 @@ export default {
         }
       })
 
-      // ⌘K Command Palette entry
+      // ⌘K Command Palette entry (linked to action so live shortcut badge shows)
       ctx.register({
         id: 'open-my-snippets',
         area: PALETTE_AREA,
         data: {
           id: 'prompt-snippets.openManager',
+          action: KEYBIND_ACTION_ID,
           label: ti18n('menu.label'),
           keywords: ['snippet', 'snippets', '片段', '提示词', 'prompt'],
           run: () => openManagerView()
         }
       })
 
-      // Global keybind (default Ctrl+S; respects explicit user clear `[]`).
-      // Uses handleQuickShortcut: toggles QuickPicker if open, saves if editing
-      // inside ManagerDialog, ignores in ManagerDialog preview/import.
-      const resolvedDefaults = Array.isArray(keybindBackup) ? [...keybindBackup] : ['ctrl+s']
+      // Global keybind: directly registers default ['ctrl+s'] through Hermes's
+      // native KEYBINDS_AREA (user overrides & clears persist natively in
+      // hermes.desktop.keybinds; Reset restores ['ctrl+s']).
       ctx.register({
         id: 'my-snippets-keybind',
         area: KEYBINDS_AREA,
         data: {
-          id: 'prompt-snippets.openManager',
+          id: KEYBIND_ACTION_ID,
           category: 'composer',
-          defaults: resolvedDefaults,
+          defaults: DEFAULT_QUICK_KEYBINDS,
           label: ti18n('menu.label'),
           run: () => handleQuickShortcut()
         }

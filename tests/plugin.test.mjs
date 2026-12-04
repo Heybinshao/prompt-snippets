@@ -209,9 +209,9 @@ test('template variables detect & expand cleanly', () => {
   assert.equal(plain.text, 'No vars here')
 })
 
-test('plugin register wires all areas, respects explicit empty keybind [], and contextMenu filters empty selection', () => {
+test('plugin register directly registers ctrl+s, wires palette action, and contextMenu filters empty selection', () => {
   const registered = []
-  const storeData = new Map([['keybind-backup-v1', []]])
+  const storeData = new Map()
   let disposeCb = null
 
   const ctx = {
@@ -237,9 +237,13 @@ test('plugin register wires all areas, respects explicit empty keybind [], and c
   assert.ok(areas.has('composer.contextMenu'))
   assert.ok(areas.has('composer.top'))
 
-  // Explicit empty keybind backup `[]` must NOT resurrect default ['ctrl+s']
+  // Directly registers default ['ctrl+s'] via native KEYBINDS_AREA
   const kb = registered.find(r => r.area === 'keybinds')
-  assert.deepEqual(kb.data.defaults, [])
+  assert.deepEqual(kb.data.defaults, ['ctrl+s'])
+
+  // Palette entry links to action id so ⌘K displays the live shortcut
+  const pal = registered.find(r => r.area === 'palette')
+  assert.equal(pal.data.action, 'prompt-snippets.openManager')
 
   // Context menu only shows item when user has non-empty selection
   const cm = registered.find(r => r.area === 'composer.contextMenu')
