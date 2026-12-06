@@ -1,5 +1,5 @@
 name: prompt-snippets
-version: 2.0.0
+version: 2.0.1
 requires_hermes: ">=0.21.5"
 description: "Prompt snippet library for the Hermes Desktop composer: an official `/` drawer-matched quick-picker (ships with Ctrl+S, rebindable), plus an 80% viewport Master-Detail manager with template variables ({{draft}}/{{clipboard}}/{{date}}/{{time}}), Markdown preview, pinning, duplicate, drag reordering, multi-term & #tag search, batch actions, file/clipboard import/export, and right-click Save as Snippet."
 author: Heybinshao
