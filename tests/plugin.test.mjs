@@ -101,6 +101,7 @@ const {
   expandTemplate,
   formatComboToKeys,
   computeQuickAnchorMetrics,
+  isComposerHostVisible,
   isImeComposing
 } = mod
 
@@ -343,4 +344,30 @@ test('isImeComposing detects direct, nativeEvent, and keyCode 229 composition st
   assert.equal(isImeComposing({ key: 'Process', keyCode: 229 }), true)
   assert.equal(isImeComposing({ key: 'Process', nativeEvent: { keyCode: 229 } }), true)
   assert.equal(isImeComposing(null), false)
+})
+
+test('isComposerHostVisible blocks keep-alive hidden panes, inert/modal-covered, zero-size, and detached hosts', () => {
+  const makeHost = ({
+    connected = true,
+    hiddenAttr = false,
+    rects = 1,
+    rect = { left: 100, top: 500, right: 700, bottom: 650, width: 600, height: 150 }
+  } = {}) => {
+    const root = {
+      closest: sel => (hiddenAttr && sel.includes('data-pane-hidden') ? {} : null),
+      getClientRects: () => new Array(rects),
+      getBoundingClientRect: () => rect
+    }
+    return {
+      isConnected: connected,
+      closest: sel => (sel === '[data-slot="composer-root"]' ? root : null)
+    }
+  }
+
+  assert.equal(isComposerHostVisible(makeHost()), true)
+  assert.equal(isComposerHostVisible(makeHost({ hiddenAttr: true })), false)
+  assert.equal(isComposerHostVisible(makeHost({ connected: false })), false)
+  assert.equal(isComposerHostVisible(makeHost({ rects: 0 })), false)
+  assert.equal(isComposerHostVisible(makeHost({ rect: { left: 0, top: 0, right: 0, bottom: 0, width: 0, height: 0 } })), false)
+  assert.equal(isComposerHostVisible(null), false)
 })

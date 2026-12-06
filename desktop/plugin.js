@@ -598,19 +598,29 @@ let ti18nStatic = null
 let nextInstanceSeq = 1
 const mountedHosts = new Map()
 
-function resolveTargetHostKey(sid) {
-  let fallback = null
+function resolveTargetHostKey(sid, { requireVisible = false } = {}) {
+  let visibleFallback = null
+  let anyFallback = null
+  let hiddenMatch = null
   for (const [key, entry] of mountedHosts.entries()) {
-    if (fallback === null) fallback = key
+    if (anyFallback === null) anyFallback = key
+    const visible = typeof entry.isVisible === 'function' ? entry.isVisible() : true
     const info = entry.getSession()
-    if (sid ? info && (info.storedSessionId === sid || info.sessionId === sid) : info && !info.storedSessionId && !info.sessionId) {
-      return key
+    const matched = sid
+      ? Boolean(info && (info.storedSessionId === sid || info.sessionId === sid))
+      : Boolean(info && !info.storedSessionId && !info.sessionId)
+    if (visible) {
+      if (matched) return key
+      if (visibleFallback === null) visibleFallback = key
+    } else if (matched && hiddenMatch === null) {
+      hiddenMatch = key
     }
   }
-  return fallback
+  if (visibleFallback !== null) return visibleFallback
+  return requireVisible ? null : (hiddenMatch ?? anyFallback)
 }
 
-function useComposerHostClaim() {
+function useComposerHostClaim(hostRef) {
   const session = typeof useComposerSession === 'function' ? useComposerSession() : { sessionId: null, storedSessionId: null }
   const sessionRef = useRef(session)
   sessionRef.current = session
@@ -619,7 +629,10 @@ function useComposerHostClaim() {
 
   useEffect(() => {
     const id = idRef.current
-    mountedHosts.set(id, { getSession: () => sessionRef.current })
+    mountedHosts.set(id, {
+      getSession: () => sessionRef.current,
+      isVisible: () => isComposerHostVisible(hostRef?.current)
+    })
     return () => {
       mountedHosts.delete(id)
       if ($activeHostKey.get() === id) {
@@ -667,7 +680,7 @@ function handleQuickShortcut() {
 
 function openManagerView({ initialNewText = null } = {}) {
   openSid = sdkSessionId()
-  $activeHostKey.set(resolveTargetHostKey(openSid))
+  $activeHostKey.set(resolveTargetHostKey(openSid, { requireVisible: false }))
   $pendingNewText.set(initialNewText)
   $quickOpen.set(false)
   $managerOpen.set(true)
@@ -675,7 +688,9 @@ function openManagerView({ initialNewText = null } = {}) {
 
 function openQuickView() {
   openSid = sdkSessionId()
-  $activeHostKey.set(resolveTargetHostKey(openSid))
+  const targetKey = resolveTargetHostKey(openSid, { requireVisible: true })
+  if (targetKey === null) return
+  $activeHostKey.set(targetKey)
   const list = loadSnippets()
   let hasEnabled = false
   for (let i = 0; i < list.length; i++) if (list[i].enabled !== false) { hasEnabled = true; break }
@@ -727,6 +742,29 @@ function remToPx(value) {
   if (typeof document === 'undefined' || typeof getComputedStyle !== 'function') return 16 * value
   const rootSize = Number.parseFloat(getComputedStyle(document.documentElement).fontSize)
   return (Number.isFinite(rootSize) ? rootSize : 16) * value
+}
+
+// Check whether a mounted composer host is actually visible on screen (skips
+// keep-alive inactive tabs with `data-pane-hidden`, CSS-hidden routes, and
+// composers obscured behind a modal dialog with `aria-hidden`/`inert`).
+export function isComposerHostVisible(el) {
+  if (!el || el.isConnected === false) return false
+  const root = (typeof el.closest === 'function' && (el.closest('[data-slot="composer-root"]') || el.closest('form'))) || el.parentElement
+  if (!root) return false
+  if (typeof root.closest === 'function' && root.closest('[data-pane-hidden], [aria-hidden="true"], [inert], [hidden]')) return false
+  if (typeof root.getClientRects === 'function' && root.getClientRects().length === 0) return false
+  const rect = typeof root.getBoundingClientRect === 'function' ? root.getBoundingClientRect() : null
+  if (!rect || rect.width <= 0 || rect.height <= 0) return false
+  if (typeof document !== 'undefined' && document.documentElement) {
+    const vw = document.documentElement.clientWidth
+    const vh = document.documentElement.clientHeight
+    if (vw > 0 && vh > 0 && (rect.bottom <= 0 || rect.right <= 0 || rect.top >= vh || rect.left >= vw)) return false
+  }
+  if (typeof getComputedStyle === 'function') {
+    const cs = getComputedStyle(root)
+    if (cs.display === 'none' || cs.visibility === 'hidden' || cs.visibility === 'collapse' || Number.parseFloat(cs.opacity) === 0) return false
+  }
+  return true
 }
 
 // Sync QuickPicker's invisible PopoverTrigger to `[data-slot="composer-root"]`
@@ -1046,6 +1084,7 @@ function QuickPicker({ claimed }) {
   const measureAnchor = useCallback(() => {
     const el = anchorRef.current
     if (!el) return
+    if (!isComposerHostVisible(el)) { $quickOpen.set(false); return }
     const n = computeQuickAnchorMetrics(el)
     setAnchorBox(p => (p && p.left === n.left && p.top === n.top && p.height === n.height && p.edge === n.edge && p.gap === n.gap ? p : n))
   }, [])
@@ -1585,8 +1624,9 @@ function ManagerDialog({ claimed }) {
 }
 
 function SnippetsComposerHost() {
-  const claimed = useComposerHostClaim()
-  return h('span', { style: { display: 'contents' } }, h(ManagerDialog, { key: 'mgr', claimed }), h(QuickPicker, { key: 'qp', claimed }))
+  const hostRef = useRef(null)
+  const claimed = useComposerHostClaim(hostRef)
+  return h('span', { ref: hostRef, style: { display: 'contents' } }, h(ManagerDialog, { key: 'mgr', claimed }), h(QuickPicker, { key: 'qp', claimed }))
 }
 
 // ── Plugin Entry Point ────────────────────────────────────────────────────
