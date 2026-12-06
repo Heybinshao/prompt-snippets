@@ -1,5 +1,5 @@
 /**
- * Prompt Snippets v2.0.0 — custom composer prompt snippets for Hermes Desktop.
+ * Prompt Snippets v2.1.0 — custom composer prompt snippets for Hermes Desktop.
  * 100% SDK-only (@hermes/plugin-sdk + react), zero build step.
  */
 import {
@@ -13,6 +13,8 @@ import { jsx, jsxs } from 'react/jsx-runtime'
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 
 const STORAGE_KEY = 'snippets-v1'
+const FILE_SYNC_KEY = 'file-sync-v1'
+const FILE_SYNC_NAME = 'snippets.json'
 const ID = 'prompt-snippets'
 const ARM_DELETE_TIMEOUT_MS = 3500
 const UNDO_TOAST_MS = 8000
@@ -41,49 +43,64 @@ const LOCALES = {
       emptyDesc: 'Create your first reusable prompt snippet to insert anywhere.',
       noMatchTitle: 'No matching snippets', noMatchDesc: 'Try a different keyword, #tag, or status filter.',
       resetFilters: 'Reset filters', searchPh: 'Search name, #tag, or content…',
-      statusAll: 'All', statusEnabled: 'Enabled', statusDisabled: 'Disabled',
-      editTitle: 'Edit Snippet', addTitle: 'New Snippet',
+      statusAll: 'All', statusEnabled: 'Enabled', statusDisabled: 'Disabled', statusUnused: 'Unused',
+      dragDisabledHint: 'Clear filters to drag-reorder',
+      editTitle: 'Edit Snippet', addTitle: 'New Snippet', unsavedBadge: 'Unsaved',
+      editWrite: 'Write', editPreview: 'Preview',
       formDesc: 'Name and content are required. Click a variable chip below to insert it.',
       fieldLabel: 'Name *', fieldLabelPh: 'e.g. Code review — strict mode',
       fieldDesc: 'Description (optional)', fieldDescPh: 'One line explaining when to use this snippet',
-      fieldTags: 'Tags (optional, comma-separated)', fieldTagsPh: 'e.g. coding, review',
+      fieldTags: 'Tags (optional)', fieldTagsPh: 'Type tag and press Enter…', existingTags: 'Existing:',
       fieldText: 'Prompt content *', fieldTextPh: 'Write the prompt text to insert into the composer…',
       varsLabel: 'Variables:', varDraftTip: 'Wraps current composer draft',
       varClipTip: 'Inserts clipboard text', varDateTip: 'Current date (YYYY-MM-DD)',
-      varTimeTip: 'Current time (HH:mm)', formHint: '⌘S / ⌘↵ to save · Esc to cancel',
+      varTimeTip: 'Current time (HH:mm)', varCwdTip: 'Current workspace path',
+      convertBrackets: 'Convert 【】→{{}}', slotsLabel: 'Slots:',
+      formHint: '⌘S / ⌘↵ to save · Esc to cancel',
       unsavedWarn: 'You have unsaved changes. Click again to discard.',
       discardChanges: 'Discard changes', cancel: 'Cancel', save: 'Save',
       placeholderTitle: 'Select a snippet', placeholderDesc: 'Choose a snippet on the left to preview, edit, or insert.',
-      contentLabel: 'Prompt content', modeSource: 'Source', modePreview: 'Preview',
-      charsUnit: 'chars', linesUnit: 'lines', insert: 'Insert to Composer',
+      contentLabel: 'Prompt content', modeSource: 'Source', modePreview: 'Preview', simulateExpand: 'Simulate',
+      dblClickEditHint: 'Double-click to edit',
+      charsUnit: 'chars', linesUnit: 'lines', insert: 'Insert', sendNow: 'Send',
       edit: 'Edit', duplicate: 'Duplicate', copySuffix: ' (Copy)',
-      del: 'Delete', confirmDel: 'Confirm delete', pin: 'Pin to top', unpin: 'Unpin',
+      del: 'Delete', confirmDel: 'Confirm delete', pin: 'Pin', unpin: 'Unpin',
       pinnedBadge: 'Pinned', on: 'Enabled', off: 'Disabled', toggleLabel: 'Enable or disable this snippet',
-      import: 'Import', export: 'Export', downloadJson: 'Download .json', chooseFile: 'Choose .json file',
+      import: 'Import', export: 'Export', copyJson: 'Copy JSON', downloadJson: 'Download .json', chooseFile: 'Choose .json file',
       importTitle: 'Import Snippets', importDesc: 'Paste an exported JSON array or load a .json backup file.',
       importPh: 'Paste an exported JSON array…', importMerge: 'Merge import', importOverwrite: 'Overwrite import',
       importModeMerge: 'Merge', importModeOverwrite: 'Overwrite',
       importModeMergeDesc: 'Keep local versions when ids already exist; only append new snippets.',
       importModeOverwriteDesc: 'Replace matching ids with imported content and append new snippets.',
+      importSummaryValid: 'Parsed {total}: {added} new · {existing} existing',
+      importSummaryInvalid: 'Invalid JSON array',
       importOverwriteDone: 'Overwrite imported', importUpdatedUnit: 'updated',
       importUpdatedNone: 'No content changes', copy: 'Copy', copied: 'Copied to clipboard',
-      select: 'Batch', selectAll: 'Select all', unselectAll: 'Clear', cancelSelect: 'Done',
-      selectedCount: 'selected', batchDelete: 'Delete', batchConfirmDel: 'Confirm delete',
+      select: 'Batch', selectAll: 'All', unselectAll: 'None', cancelSelect: 'Done',
+      selectedCount: 'selected', batchDelete: 'Delete', batchConfirmDel: 'Confirm',
+      batchAddTag: '+ Tag', batchTagPh: 'Tag name…', batchTagApply: 'Apply',
       batchDeleted: 'snippets deleted', singleDeleted: 'Snippet deleted',
-      enableSelected: 'Enable', disableSelected: 'Disable', undo: 'Undo', undone: 'Restored'
+      enableSelected: 'Enable', disableSelected: 'Disable', undo: 'Undo', undone: 'Restored',
+      syncOn: 'File sync on', syncOff: 'File sync', syncTip: 'Sync snippets.json in plugin data folder for backup & agent access'
     },
     quick: {
       filterPh: 'Filter by keyword or #tag…', manage: 'Manage', empty: 'No matching snippets',
-      previewLabel: 'Preview', hints: '↑↓ Move · ↵ Insert · ⌥↵ Inline · ⇧↵ Copy · Esc Close'
+      previewLabel: 'Preview', willWrapDraft: 'Wraps draft', slotFillHint: '↵ Insert · ⌘↵ Send · Esc Back',
+      slotBack: 'Back', slotPh: 'Enter value…',
+      hints: '↵ Insert · ⌘↵ Send · ⌥↵ Inline · ⇧↵ Copy · ⌘E Edit'
     },
     row: { dragHint: 'Drag to reorder' },
     notify: {
-      insertFailed: 'Insert failed: composer unavailable', insertDisabled: 'Snippet is disabled — enable it first',
+      insertFailed: 'Insert failed: composer unavailable', submitFailed: 'Send failed: composer unavailable',
+      insertDisabled: 'Snippet is disabled — enable it first',
       corrupted: 'Snippet data corrupted — reset to empty', importBad: 'Import failed: not a valid snippets JSON array',
       importDone: 'Imported', importUnit: 'new snippets', importNone: 'Nothing new to import',
       exportDone: 'Exported JSON to clipboard', exportEmpty: 'No snippets to export',
       exportFailed: 'Clipboard copy failed', downloaded: 'Backup .json downloaded',
-      duplicated: 'Snippet duplicated', clipboardUnavailable: 'Could not read clipboard for {{clipboard}} — inserted empty'
+      duplicated: 'Snippet duplicated', clipboardUnavailable: 'Could not read clipboard for {{clipboard}} — inserted empty',
+      syncEnabled: 'Local file sync enabled (snippets.json)', syncDisabled: 'Local file sync disabled',
+      syncReloaded: 'Reloaded snippets from snippets.json', syncUnavailable: 'Local file sync unavailable in this build',
+      batchTagged: 'Tag added to selected snippets'
     }
   },
   zh: {
@@ -96,49 +113,64 @@ const LOCALES = {
       emptyDesc: '创建你的第一条可复用提示词，随时通过快捷键一键插入。',
       noMatchTitle: '没有匹配的片段', noMatchDesc: '试试更换关键词、#标签或状态筛选条件。',
       resetFilters: '重置筛选', searchPh: '搜索名称、#标签或正文…',
-      statusAll: '全部', statusEnabled: '已启用', statusDisabled: '已停用',
-      editTitle: '编辑片段', addTitle: '新增片段',
+      statusAll: '全部', statusEnabled: '已启用', statusDisabled: '已停用', statusUnused: '未用过',
+      dragDisabledHint: '筛选中，清除筛选后可拖拽排序',
+      editTitle: '编辑片段', addTitle: '新增片段', unsavedBadge: '未保存',
+      editWrite: '编写', editPreview: '预览',
       formDesc: '名称和正文必填。点击下方变量标签可直接插入动态占位符。',
       fieldLabel: '名称 *', fieldLabelPh: '如：代码审查 · 严格模式',
       fieldDesc: '描述（可选）', fieldDescPh: '一句话说明适用场景',
-      fieldTags: '标签（可选，逗号分隔）', fieldTagsPh: '如：写作, 审查',
+      fieldTags: '标签（可选）', fieldTagsPh: '输入标签后回车添加…', existingTags: '已有：',
       fieldText: '提示词正文 *', fieldTextPh: '编写插入到输入框的完整提示词…',
       varsLabel: '动态变量：', varDraftTip: '包裹输入框当前草稿',
       varClipTip: '自动填入剪贴板内容', varDateTip: '当前日期 (YYYY-MM-DD)',
-      varTimeTip: '当前时间 (HH:mm)', formHint: '⌘S / ⌘↵ 保存 · Esc 取消',
+      varTimeTip: '当前时间 (HH:mm)', varCwdTip: '当前工作区路径',
+      convertBrackets: '【】转 {{槽位}}', slotsLabel: '填参槽位：',
+      formHint: '⌘S / ⌘↵ 保存 · Esc 取消',
       unsavedWarn: '当前有未保存修改，再点一次放弃更改。',
       discardChanges: '放弃更改', cancel: '取消', save: '保存',
       placeholderTitle: '选择一个片段', placeholderDesc: '在左侧点选任意片段即可预览正文、编辑或插入输入框。',
-      contentLabel: '提示词正文', modeSource: '源码', modePreview: '预览',
-      charsUnit: '字', linesUnit: '行', insert: '插入输入框',
-      edit: '编辑', duplicate: '复制一份', copySuffix: ' (副本)',
+      contentLabel: '提示词正文', modeSource: '源码', modePreview: '预览', simulateExpand: '模拟展开',
+      dblClickEditHint: '双击正文进入编辑',
+      charsUnit: '字', linesUnit: '行', insert: '插入输入框', sendNow: '直接发送',
+      edit: '编辑', duplicate: '创建副本', copySuffix: ' (副本)',
       del: '删除', confirmDel: '确认删除', pin: '置顶', unpin: '取消置顶',
       pinnedBadge: '置顶', on: '已启用', off: '已停用', toggleLabel: '启用或停用该片段',
-      import: '导入', export: '导出', downloadJson: '下载 .json', chooseFile: '选择 .json 文件',
+      import: '导入', export: '导出', copyJson: '复制 JSON', downloadJson: '下载 .json', chooseFile: '选择 .json 文件',
       importTitle: '导入片段', importDesc: '粘贴导出的 JSON 数组，或直接加载本地 .json 备份文件。',
       importPh: '粘贴导出的 JSON 数组…', importMerge: '合并导入', importOverwrite: '覆盖导入',
       importModeMerge: '合并', importModeOverwrite: '覆盖',
       importModeMergeDesc: '保留本地已有 ID 的改动，仅追加新片段。',
       importModeOverwriteDesc: '用导入内容替换相同 ID 的片段，并追加新片段。',
+      importSummaryValid: '已解析 {total} 条：新增 {added} 条 · 已存在 {existing} 条',
+      importSummaryInvalid: 'JSON 格式无效（需要数组）',
       importOverwriteDone: '已覆盖导入', importUpdatedUnit: '条已更新',
       importUpdatedNone: '内容一致，无改动', copy: '复制', copied: '已复制到剪贴板',
       select: '批量管理', selectAll: '全选', unselectAll: '取消全选', cancelSelect: '完成',
-      selectedCount: '已选', batchDelete: '删除所选', batchConfirmDel: '确认删除',
+      selectedCount: '已选', batchDelete: '删除', batchConfirmDel: '确认删除',
+      batchAddTag: '+ 标签', batchTagPh: '输入标签名…', batchTagApply: '应用',
       batchDeleted: '条片段已删除', singleDeleted: '片段已删除',
-      enableSelected: '启用', disableSelected: '停用', undo: '撤销', undone: '已撤销恢复'
+      enableSelected: '启用', disableSelected: '停用', undo: '撤销', undone: '已撤销恢复',
+      syncOn: '本地同步中', syncOff: '本地同步', syncTip: '将片段同步至插件目录 snippets.json，方便备份与让 Hermes 直接维护'
     },
     quick: {
       filterPh: '输入关键词或 #标签 过滤…', manage: '管理', empty: '没有匹配的片段',
-      previewLabel: '预览', hints: '↑↓ 选择 · ↵ 插入 · ⌥↵ 行内插入 · ⇧↵ 复制 · Esc 关闭'
+      previewLabel: '预览', willWrapDraft: '包裹当前草稿', slotFillHint: '↵ 插入 · ⌘↵ 直发 · Esc 返回',
+      slotBack: '返回', slotPh: '请输入…',
+      hints: '↵ 插入 · ⌘↵ 直发 · ⌥↵ 行内 · ⇧↵ 复制 · ⌘E 编辑'
     },
     row: { dragHint: '拖动排序' },
     notify: {
-      insertFailed: '插入失败：输入框不可用', insertDisabled: '该片段已停用，请先启用',
+      insertFailed: '插入失败：输入框不可用', submitFailed: '发送失败：输入框不可用',
+      insertDisabled: '该片段已停用，请先启用',
       corrupted: '片段数据损坏，已重置为空', importBad: '导入失败：不是有效的片段 JSON 数组',
       importDone: '已导入', importUnit: '条新片段', importNone: '没有可导入的新片段',
       exportDone: '已导出 JSON 到剪贴板', exportEmpty: '没有可导出的片段',
       exportFailed: '复制失败', downloaded: '已下载 .json 备份文件',
-      duplicated: '已复制一份新片段', clipboardUnavailable: '无法读取剪贴板，{{clipboard}} 已按空文本插入'
+      duplicated: '已创建副本，可直接编辑', clipboardUnavailable: '无法读取剪贴板，{{clipboard}} 已按空文本插入',
+      syncEnabled: '已开启本地文件同步（snippets.json）', syncDisabled: '已关闭本地文件同步',
+      syncReloaded: '已从 snippets.json 同步最新片段', syncUnavailable: '当前桌面端版本不支持本地文件同步',
+      batchTagged: '已为所选片段添加标签'
     }
   },
   'zh-hant': {
@@ -151,49 +183,64 @@ const LOCALES = {
       emptyDesc: '建立你的第一條可重複使用提示詞，隨時透過快捷鍵一鍵插入。',
       noMatchTitle: '沒有符合的片段', noMatchDesc: '試試更換關鍵字、#標籤或狀態篩選條件。',
       resetFilters: '重設篩選', searchPh: '搜尋名稱、#標籤或正文…',
-      statusAll: '全部', statusEnabled: '已啟用', statusDisabled: '已停用',
-      editTitle: '編輯片段', addTitle: '新增片段',
+      statusAll: '全部', statusEnabled: '已啟用', statusDisabled: '已停用', statusUnused: '未用過',
+      dragDisabledHint: '篩選中，清除篩選後可拖曳排序',
+      editTitle: '編輯片段', addTitle: '新增片段', unsavedBadge: '未儲存',
+      editWrite: '編寫', editPreview: '預覽',
       formDesc: '名稱與正文必填。點擊下方變數標籤可直接插入動態佔位符。',
       fieldLabel: '名稱 *', fieldLabelPh: '如：代碼審查 · 嚴格模式',
       fieldDesc: '描述（可選）', fieldDescPh: '一句話說明適用場景',
-      fieldTags: '標籤（可選，逗號分隔）', fieldTagsPh: '如：寫作, 審查',
+      fieldTags: '標籤（可選）', fieldTagsPh: '輸入標籤後按 Enter 加入…', existingTags: '已有：',
       fieldText: '提示詞正文 *', fieldTextPh: '編寫插入到輸入框的完整提示詞…',
       varsLabel: '動態變數：', varDraftTip: '包裹輸入框目前草稿',
       varClipTip: '自動填入剪貼簿內容', varDateTip: '目前日期 (YYYY-MM-DD)',
-      varTimeTip: '目前時間 (HH:mm)', formHint: '⌘S / ⌘↵ 儲存 · Esc 取消',
+      varTimeTip: '目前時間 (HH:mm)', varCwdTip: '目前工作區路徑',
+      convertBrackets: '【】轉 {{槽位}}', slotsLabel: '填參槽位：',
+      formHint: '⌘S / ⌘↵ 儲存 · Esc 取消',
       unsavedWarn: '目前有未儲存修改，再點一次放棄變更。',
       discardChanges: '放棄變更', cancel: '取消', save: '儲存',
       placeholderTitle: '選擇一個片段', placeholderDesc: '在左側點選任意片段即可預覽正文、編輯或插入輸入框。',
-      contentLabel: '提示詞正文', modeSource: '原始碼', modePreview: '預覽',
-      charsUnit: '字', linesUnit: '行', insert: '插入輸入框',
-      edit: '編輯', duplicate: '複製一份', copySuffix: ' (副本)',
+      contentLabel: '提示詞正文', modeSource: '原始碼', modePreview: '預覽', simulateExpand: '模擬展開',
+      dblClickEditHint: '雙擊正文進入編輯',
+      charsUnit: '字', linesUnit: '行', insert: '插入輸入框', sendNow: '直接發送',
+      edit: '編輯', duplicate: '建立副本', copySuffix: ' (副本)',
       del: '刪除', confirmDel: '確認刪除', pin: '置頂', unpin: '取消置頂',
       pinnedBadge: '置頂', on: '已啟用', off: '已停用', toggleLabel: '啟用或停用該片段',
-      import: '匯入', export: '匯出', downloadJson: '下載 .json', chooseFile: '選擇 .json 檔案',
+      import: '匯入', export: '匯出', copyJson: '複製 JSON', downloadJson: '下載 .json', chooseFile: '選擇 .json 檔案',
       importTitle: '匯入片段', importDesc: '貼上匯出的 JSON 陣列，或直接載入本地 .json 備份檔。',
       importPh: '貼上匯出的 JSON 陣列…', importMerge: '合併匯入', importOverwrite: '覆蓋匯入',
       importModeMerge: '合併', importModeOverwrite: '覆蓋',
       importModeMergeDesc: '保留本地已有 ID 的改動，僅追加新片段。',
       importModeOverwriteDesc: '用匯入內容取代相同 ID 的片段，並追加新片段。',
+      importSummaryValid: '已解析 {total} 條：新增 {added} 條 · 已存在 {existing} 條',
+      importSummaryInvalid: 'JSON 格式無效（需要陣列）',
       importOverwriteDone: '已覆蓋匯入', importUpdatedUnit: '條已更新',
       importUpdatedNone: '內容一致，無改動', copy: '複製', copied: '已複製到剪貼簿',
       select: '批次管理', selectAll: '全選', unselectAll: '取消全選', cancelSelect: '完成',
-      selectedCount: '已選', batchDelete: '刪除所選', batchConfirmDel: '確認刪除',
+      selectedCount: '已選', batchDelete: '刪除', batchConfirmDel: '確認刪除',
+      batchAddTag: '+ 標籤', batchTagPh: '輸入標籤名…', batchTagApply: '套用',
       batchDeleted: '條片段已刪除', singleDeleted: '片段已刪除',
-      enableSelected: '啟用', disableSelected: '停用', undo: '復原', undone: '已復原'
+      enableSelected: '啟用', disableSelected: '停用', undo: '復原', undone: '已復原',
+      syncOn: '本地同步中', syncOff: '本地同步', syncTip: '將片段同步至外掛目錄 snippets.json，方便備份與讓 Hermes 直接維護'
     },
     quick: {
       filterPh: '輸入關鍵字或 #標籤 過濾…', manage: '管理', empty: '沒有符合的片段',
-      previewLabel: '預覽', hints: '↑↓ 選擇 · ↵ 插入 · ⌥↵ 行內插入 · ⇧↵ 複製 · Esc 關閉'
+      previewLabel: '預覽', willWrapDraft: '包裹目前草稿', slotFillHint: '↵ 插入 · ⌘↵ 直發 · Esc 返回',
+      slotBack: '返回', slotPh: '請輸入…',
+      hints: '↵ 插入 · ⌘↵ 直發 · ⌥↵ 行內 · ⇧↵ 複製 · ⌘E 編輯'
     },
     row: { dragHint: '拖曳排序' },
     notify: {
-      insertFailed: '插入失敗：輸入框不可用', insertDisabled: '該片段已停用，請先啟用',
+      insertFailed: '插入失敗：輸入框不可用', submitFailed: '發送失敗：輸入框不可用',
+      insertDisabled: '該片段已停用，請先啟用',
       corrupted: '片段資料損壞，已重設為空', importBad: '匯入失敗：不是有效的片段 JSON 陣列',
       importDone: '已匯入', importUnit: '條新片段', importNone: '沒有可匯入的新片段',
       exportDone: '已匯出 JSON 到剪貼簿', exportEmpty: '沒有可匯出的片段',
       exportFailed: '複製失敗', downloaded: '已下載 .json 備份檔',
-      duplicated: '已複製一份新片段', clipboardUnavailable: '無法讀取剪貼簿，{{clipboard}} 已按空文字插入'
+      duplicated: '已建立副本，可直接編輯', clipboardUnavailable: '無法讀取剪貼簿，{{clipboard}} 已按空文字插入',
+      syncEnabled: '已開啟本地檔案同步（snippets.json）', syncDisabled: '已關閉本地檔案同步',
+      syncReloaded: '已從 snippets.json 同步最新片段', syncUnavailable: '目前桌面端版本不支援本地檔案同步',
+      batchTagged: '已為所選片段加入標籤'
     }
   }
 }
@@ -405,10 +452,39 @@ function matchAndScoreIndexed(idx, tagTokens, textTokens) {
 export function matchesFilter(sn, rawQuery, tagFilter = null, statusFilter = 'all') {
   if (statusFilter === 'enabled' && sn.enabled === false) return false
   if (statusFilter === 'disabled' && sn.enabled !== false) return false
+  if (statusFilter === 'unused' && (sn.useCount || 0) > 0) return false
   if (tagFilter && !(sn.tags && sn.tags.includes(tagFilter))) return false
   const { tagTokens, textTokens } = parseQuery(rawQuery)
   if (tagTokens.length === 0 && textTokens.length === 0) return true
   return matchAndScoreIndexed(getSearchIndex(sn), tagTokens, textTokens) >= 0
+}
+
+export function batchAddTag(list, ids, rawTag, now = Date.now()) {
+  const tag = typeof rawTag === 'string' ? rawTag.trim() : ''
+  if (!tag || !ids || ids.size === 0) return list
+  return list.map(s => (ids.has(s.id) ? { ...s, tags: normalizeTags([...(s.tags || []), tag]), updatedAt: now } : s))
+}
+
+export function analyzeImport(list, rawText) {
+  if (typeof rawText !== 'string' || !rawText.trim()) return null
+  let parsed = null
+  try { parsed = JSON.parse(rawText) } catch { return { valid: false, total: 0, added: 0, existing: 0 } }
+  if (!Array.isArray(parsed)) return { valid: false, total: 0, added: 0, existing: 0 }
+  const existingIds = new Set(list.map(s => s.id))
+  const seen = new Set()
+  let total = 0, added = 0, existing = 0
+  for (const sn of parsed) {
+    if (!sn || typeof sn.label !== 'string' || typeof sn.text !== 'string') continue
+    total++
+    const id = typeof sn.id === 'string' && sn.id ? sn.id : null
+    if (id && existingIds.has(id)) {
+      if (!seen.has(id)) { existing++; seen.add(id) }
+    } else if (!id || !seen.has(id)) {
+      added++
+      if (id) seen.add(id)
+    }
+  }
+  return { valid: true, total, added, existing }
 }
 
 export function scoreSnippetMatch(sn, rawQuery) {
@@ -474,7 +550,10 @@ export function rankQuickSnippets(list, rawQuery) {
   return out
 }
 
-const TEMPLATE_VAR_RE = /\{\{\s*(draft|clipboard|date|time|datetime)\s*\}\}/gi
+const BUILTIN_VARS = new Set(['draft', 'clipboard', 'date', 'time', 'datetime', 'cwd'])
+const TEMPLATE_VAR_RE = /\{\{\s*(draft|clipboard|date|time|datetime|cwd)\s*\}\}/gi
+const ANY_TOKEN_RE = /\{\{\s*([^{}\n]+?)\s*\}\}/g
+const BRACKET_SLOT_RE = /【([^【】\n]{1,40})】/g
 
 export function detectTemplateVars(text) {
   if (typeof text !== 'string' || !text.includes('{{')) return []
@@ -483,15 +562,49 @@ export function detectTemplateVars(text) {
   return [...found]
 }
 
+export function detectNamedSlots(text) {
+  if (typeof text !== 'string' || !text.includes('{{')) return []
+  const found = new Set()
+  for (const m of text.matchAll(ANY_TOKEN_RE)) {
+    const name = m[1].trim()
+    if (name && !BUILTIN_VARS.has(name.toLowerCase())) found.add(name)
+  }
+  return [...found]
+}
+
+export function hasBracketPlaceholders(text) {
+  return typeof text === 'string' && BRACKET_SLOT_RE.test(text)
+}
+
+export function convertBracketPlaceholders(text) {
+  if (typeof text !== 'string') return ''
+  return text.replace(BRACKET_SLOT_RE, (_, inner) => `{{${inner.trim()}}}`)
+}
+
 const pad2 = n => (n < 10 ? `0${n}` : `${n}`)
 
-export function expandTemplate(text, { draft = '', clipboard = '', now = new Date() } = {}) {
+export function expandTemplate(text, { draft = '', clipboard = '', cwd = '', slots = null, now = new Date() } = {}) {
   const vars = detectTemplateVars(text)
-  if (vars.length === 0) return { text, replacesDraft: false }
+  const hasSlots = Boolean(slots && typeof slots === 'object' && detectNamedSlots(text).length > 0)
+  if (vars.length === 0 && !hasSlots) return { text, replacesDraft: false }
   const date = `${now.getFullYear()}-${pad2(now.getMonth() + 1)}-${pad2(now.getDate())}`
   const time = `${pad2(now.getHours())}:${pad2(now.getMinutes())}`
-  const map = { draft: String(draft ?? ''), clipboard: String(clipboard ?? ''), date, time, datetime: `${date} ${time}` }
-  return { text: text.replace(TEMPLATE_VAR_RE, (_, name) => map[name.toLowerCase()] ?? ''), replacesDraft: vars.includes('draft') }
+  const map = {
+    draft: String(draft ?? ''),
+    clipboard: String(clipboard ?? ''),
+    cwd: String(cwd ?? ''),
+    date,
+    time,
+    datetime: `${date} ${time}`
+  }
+  const out = text.replace(ANY_TOKEN_RE, (raw, inner) => {
+    const key = inner.trim()
+    const lower = key.toLowerCase()
+    if (BUILTIN_VARS.has(lower)) return map[lower] ?? ''
+    if (slots && Object.hasOwn(slots, key)) return String(slots[key] ?? '')
+    return raw
+  })
+  return { text: out, replacesDraft: vars.includes('draft') }
 }
 
 // ── Host SDK wrappers, clipboard & template resolution ────────────────────
@@ -505,6 +618,13 @@ function sdkSessionId() {
     const id = host.state?.focusedSessionId?.get?.()
     return typeof id === 'string' && id ? id : null
   } catch { return null }
+}
+
+function sdkCwd() {
+  try {
+    const cwd = host.state?.cwd?.get?.()
+    return typeof cwd === 'string' ? cwd : ''
+  } catch { return '' }
 }
 
 async function readClipboardSafe() {
@@ -527,11 +647,13 @@ async function copyTextSafe(text) {
   return false
 }
 
-async function resolveSnippetText(sn, sid, t) {
+async function resolveSnippetText(sn, sid, t, slots = null) {
   const vars = detectTemplateVars(sn.text)
-  if (vars.length === 0) return { text: sn.text, replacesDraft: false }
+  const hasSlots = Boolean(slots && Object.keys(slots).length > 0)
+  if (vars.length === 0 && !hasSlots) return { text: sn.text, replacesDraft: false }
   let draft = ''
   let clipboard = ''
+  const cwd = vars.includes('cwd') ? sdkCwd() : ''
   if (vars.includes('draft')) {
     const c = sdkComposer()
     try { draft = c ? ((await c.getDraft(sid ?? null)) ?? '') : '' } catch { draft = '' }
@@ -541,13 +663,13 @@ async function resolveSnippetText(sn, sid, t) {
     if (clip === null) host.notify({ kind: 'warning', message: t('notify.clipboardUnavailable') })
     else clipboard = clip
   }
-  return expandTemplate(sn.text, { draft, clipboard })
+  return expandTemplate(sn.text, { draft, clipboard, cwd, slots })
 }
 
-async function expandAndInsertSnippet(sn, sid, { mode = 'block' } = {}, t) {
+async function expandAndInsertSnippet(sn, sid, { mode = 'block', slots = null } = {}, t) {
   const c = sdkComposer()
   if (!c) return false
-  const { text: finalText, replacesDraft } = await resolveSnippetText(sn, sid, t)
+  const { text: finalText, replacesDraft } = await resolveSnippetText(sn, sid, t, slots)
   try {
     if (replacesDraft) return await c.setDraft(sid ?? null, finalText)
     if (await c.insertText(sid ?? null, finalText, { mode })) return true
@@ -557,8 +679,18 @@ async function expandAndInsertSnippet(sn, sid, { mode = 'block' } = {}, t) {
   } catch { return false }
 }
 
-async function expandAndCopySnippet(sn, sid, t) {
-  const { text } = await resolveSnippetText(sn, sid, t)
+async function expandAndSubmitSnippet(sn, sid, { slots = null } = {}, t) {
+  const c = sdkComposer()
+  if (!c || typeof c.submit !== 'function') return false
+  const { text: finalText } = await resolveSnippetText(sn, sid, t, slots)
+  if (!finalText.trim()) return false
+  try {
+    return Boolean(c.submit(sid ?? null, finalText))
+  } catch { return false }
+}
+
+async function expandAndCopySnippet(sn, sid, t, slots = null) {
+  const { text } = await resolveSnippetText(sn, sid, t, slots)
   const ok = await copyTextSafe(text)
   host.notify(ok ? { kind: 'success', message: t('manage.copied') } : { kind: 'warning', message: t('notify.exportFailed') })
   return ok
@@ -584,6 +716,8 @@ const $managerOpen = atom(false)
 const $quickOpen = atom(false)
 const $snippetsVersion = atom(0)
 const $pendingNewText = atom(null)
+const $pendingEditId = atom(null)
+const $fileSyncEnabled = atom(false)
 const $dragState = atom(null) // { fromId, overId, fromIdx, overIdx } | null
 const $activeHostKey = atom(null)
 
@@ -591,12 +725,65 @@ let store = null
 let cachedStore = null
 let cachedSnippets = null
 let pluginOs = null
+let pluginFiles = null
 let pluginRunAction = null
+let lastSyncedMtime = 0
 let activeEditSave = null
 let openSid = null
 let ti18nStatic = null
 let nextInstanceSeq = 1
 const mountedHosts = new Map()
+
+function canUseFileSync() {
+  return Boolean(pluginFiles && typeof pluginFiles.readText === 'function' && typeof pluginFiles.writeText === 'function' && typeof pluginFiles.stat === 'function')
+}
+
+async function writeSyncedFile(list) {
+  if (!canUseFileSync() || !$fileSyncEnabled.get()) return false
+  try {
+    const res = await pluginFiles.writeText(pluginFiles.dataFolder || 'data', FILE_SYNC_NAME, JSON.stringify(list, null, 2))
+    if (res?.ok && typeof res.mtimeMs === 'number') { lastSyncedMtime = res.mtimeMs; return true }
+  } catch { /* ignore */ }
+  return false
+}
+
+async function syncFromFileIfNewer({ notify = false } = {}) {
+  if (!canUseFileSync() || !$fileSyncEnabled.get()) return false
+  try {
+    const folder = pluginFiles.dataFolder || 'data'
+    const st = await pluginFiles.stat(folder, FILE_SYNC_NAME)
+    if (!st?.ok || !st.exists) return false
+    if (typeof st.mtimeMs === 'number' && st.mtimeMs <= lastSyncedMtime) return false
+    const rd = await pluginFiles.readText(folder, FILE_SYNC_NAME)
+    if (!rd?.ok || typeof rd.text !== 'string') return false
+    const parsed = JSON.parse(rd.text)
+    if (!Array.isArray(parsed)) return false
+    const normalized = parsed.filter(s => s && typeof s.label === 'string' && typeof s.text === 'string').map(normalizeSnippet)
+    lastSyncedMtime = typeof rd.mtimeMs === 'number' ? rd.mtimeMs : Date.now()
+    if (store) {
+      store.set(STORAGE_KEY, normalized)
+      cachedStore = store
+      cachedSnippets = normalized
+      $snippetsVersion.set($snippetsVersion.get() + 1)
+    }
+    if (notify && ti18nStatic) host.notify({ kind: 'info', message: ti18nStatic('notify.syncReloaded') })
+    return true
+  } catch { return false }
+}
+
+async function toggleFileSync(t) {
+  if (!canUseFileSync()) { host.notify({ kind: 'warning', message: t('notify.syncUnavailable') }); return }
+  const next = !$fileSyncEnabled.get()
+  $fileSyncEnabled.set(next)
+  store?.set(FILE_SYNC_KEY, next)
+  if (next) {
+    const reloaded = await syncFromFileIfNewer({ notify: false })
+    if (!reloaded) await writeSyncedFile(loadSnippets())
+    host.notify({ kind: 'success', message: t('notify.syncEnabled') })
+  } else {
+    host.notify({ kind: 'info', message: t('notify.syncDisabled') })
+  }
+}
 
 function resolveTargetHostKey(sid, { requireVisible = false } = {}) {
   let visibleFallback = null
@@ -678,12 +865,14 @@ function handleQuickShortcut() {
   openQuickView()
 }
 
-function openManagerView({ initialNewText = null } = {}) {
+function openManagerView({ initialNewText = null, editId = null } = {}) {
   openSid = sdkSessionId()
   $activeHostKey.set(resolveTargetHostKey(openSid, { requireVisible: false }))
   $pendingNewText.set(initialNewText)
+  $pendingEditId.set(editId)
   $quickOpen.set(false)
   $managerOpen.set(true)
+  void syncFromFileIfNewer({ notify: true })
 }
 
 function openQuickView() {
@@ -691,11 +880,13 @@ function openQuickView() {
   const targetKey = resolveTargetHostKey(openSid, { requireVisible: true })
   if (targetKey === null) return
   $activeHostKey.set(targetKey)
+  void syncFromFileIfNewer({ notify: false })
   const list = loadSnippets()
   let hasEnabled = false
   for (let i = 0; i < list.length; i++) if (list[i].enabled !== false) { hasEnabled = true; break }
   if (!hasEnabled) {
     $pendingNewText.set(null)
+    $pendingEditId.set(null)
     $quickOpen.set(false)
     $managerOpen.set(true)
     return
@@ -726,6 +917,7 @@ function saveSnippets(list) {
   cachedStore = store
   cachedSnippets = list
   $snippetsVersion.set($snippetsVersion.get() + 1)
+  void writeSyncedFile(list)
 }
 
 export function isImeComposing(e) {
@@ -819,8 +1011,8 @@ const S = {
   card: { flex: 1, minHeight: '160px', overflowY: 'auto', overscrollBehavior: 'contain', borderRadius: 'calc(var(--radius-scalar) * 0.75rem)', border: BORDER_T, background: 'var(--ui-bg-quinary)', padding: '16px 18px' },
   pre: { margin: 0, whiteSpace: 'pre-wrap', overflowWrap: 'break-word', fontFamily: 'var(--dt-font-mono)', fontSize: '0.8125rem', lineHeight: 1.65, color: 'var(--foreground)' },
   prose: { fontSize: '0.8125rem', lineHeight: 1.65, color: 'var(--foreground)', overflowWrap: 'break-word' },
-  tagBar: { ...ROW, flexWrap: 'wrap', gap: '6px' },
-  tagChip: { cursor: 'pointer', font: 'inherit', borderRadius: '4px', border: BORDER_T, background: 'transparent', color: 'var(--ui-text-tertiary)', fontSize: '0.6875rem', lineHeight: 1.4, padding: '2px 7px', maxWidth: '112px', ...TRUNC, transition: 'background-color 120ms, color 120ms, border-color 120ms' },
+  tagBar: { ...ROW, flexWrap: 'nowrap', overflowX: 'auto', gap: '6px', paddingBottom: '2px', scrollbarWidth: 'none' },
+  tagChip: { cursor: 'pointer', font: 'inherit', borderRadius: '4px', border: BORDER_T, background: 'transparent', color: 'var(--ui-text-tertiary)', fontSize: '0.6875rem', lineHeight: 1.4, padding: '2px 7px', maxWidth: '112px', flexShrink: 0, ...TRUNC, transition: 'background-color 120ms, color 120ms, border-color 120ms' },
   tagChipOn: { borderColor: 'var(--foreground)', color: 'var(--foreground)', background: 'var(--ui-row-active-background)', fontWeight: 500 },
   row: { position: 'relative', ...ROW, width: '100%', gap: '10px', borderRadius: 'calc(var(--radius-scalar) * 0.5rem)', padding: '10px 12px', textAlign: 'left', background: 'transparent', color: 'var(--ui-text-secondary)', cursor: 'pointer', transition: 'background-color 100ms ease-out, transform 150ms ease' },
   rowHover: { background: 'var(--ui-row-hover-background)' },
@@ -832,29 +1024,67 @@ const S = {
   rowTagRow: { ...ROW, flexWrap: 'wrap', gap: '5px', marginTop: '2px' },
   rowTag: { display: 'inline-flex', alignItems: 'center', flexShrink: 0, maxWidth: '96px', ...TRUNC, padding: '1px 6px', borderRadius: '4px', border: BORDER_T, background: 'color-mix(in srgb, var(--ui-bg-elevated) 72%, transparent)', color: 'var(--ui-text-secondary)', fontSize: '0.6875rem', fontWeight: 500, lineHeight: 1.45 },
   rowOff: { display: 'inline-flex', alignItems: 'center', flexShrink: 0, padding: '1px 6px', borderRadius: '4px', border: BORDER_T, color: 'var(--ui-text-tertiary)', fontSize: '0.6875rem', fontWeight: 400, lineHeight: 1.4 },
+  rowUse: { fontSize: '0.65rem', color: 'var(--ui-text-tertiary)', fontVariantNumeric: 'tabular-nums', flexShrink: 0, opacity: 0.78 },
   handle: { cursor: 'grab', color: 'var(--ui-text-tertiary)', fontSize: '14px', lineHeight: 1, padding: '4px 2px', flexShrink: 0, userSelect: 'none', opacity: 0.7 },
   shortcutBtn: { display: 'inline-flex', alignItems: 'center', gap: '6px', padding: '3px 8px', borderRadius: '6px', border: BORDER_T, background: 'transparent', color: 'var(--ui-text-tertiary)', fontSize: '0.7rem' },
   formLabel: { fontSize: '0.75rem', fontWeight: 500, color: 'var(--ui-text-secondary)' },
   varChip: { cursor: 'pointer', fontFamily: 'var(--dt-font-mono)', fontSize: '0.6875rem', padding: '2px 6px', borderRadius: '4px', border: BORDER_T, background: 'var(--ui-bg-quinary)', color: 'var(--ui-text-secondary)' },
+  tokBuiltin: { display: 'inline', padding: '0.5px 4px', borderRadius: '4px', background: 'color-mix(in srgb, var(--primary) 16%, transparent)', color: 'var(--primary)', fontFamily: 'var(--dt-font-mono)', fontSize: '0.92em', fontWeight: 500 },
+  tokSlot: { display: 'inline', padding: '0.5px 4px', borderRadius: '4px', background: 'color-mix(in srgb, var(--warning, #d97706) 16%, transparent)', border: '1px dashed color-mix(in srgb, var(--warning, #d97706) 55%, transparent)', color: 'var(--warning, #d97706)', fontFamily: 'var(--dt-font-mono)', fontSize: '0.92em', fontWeight: 500 },
+  tagInputWrap: { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '5px', minHeight: '34px', padding: '4px 8px', borderRadius: 'calc(var(--radius-scalar) * 0.5rem)', border: BORDER_T, background: 'var(--ui-bg-quinary)' },
+  tagPillEdit: { display: 'inline-flex', alignItems: 'center', gap: '4px', padding: '1px 6px', borderRadius: '4px', background: 'var(--ui-row-active-background)', color: 'var(--foreground)', fontSize: '0.72rem', lineHeight: 1.4 },
+  tagInlineInput: { flex: 1, minWidth: '88px', border: 'none', outline: 'none', background: 'transparent', color: 'var(--foreground)', fontSize: '0.78rem', padding: '2px 0' },
   monoTa: { flex: 1, minHeight: '180px', resize: 'none', fontFamily: 'var(--dt-font-mono)', fontSize: '0.8125rem', lineHeight: 1.65, padding: '12px 14px' },
   qpPopover: {
-    ...COL, width: '20rem', maxWidth: 'calc(100vw - 1rem)',
-    maxHeight: 'min(22rem, var(--radix-popover-content-available-height, calc(100vh - 1rem)))',
+    ...COL, width: '23rem', maxWidth: 'calc(100vw - 1rem)',
+    maxHeight: 'min(27rem, var(--radix-popover-content-available-height, calc(100vh - 1rem)))',
     overflow: 'hidden', padding: '4px', borderRadius: 'calc(var(--radius-scalar) * 1rem)',
     border: '1px solid color-mix(in oklab, var(--dt-border) 65%, transparent)',
-    background: 'color-mix(in srgb, var(--dt-card) 72%, transparent)',
+    background: 'color-mix(in srgb, var(--dt-card) 78%, transparent)',
     backdropFilter: 'blur(0.75rem) saturate(1.12)', WebkitBackdropFilter: 'blur(0.75rem) saturate(1.12)',
     fontSize: 'var(--conversation-tool-font-size)', color: 'var(--popover-foreground)'
   },
   qpInputRow: { ...ROW, gap: '8px', flexShrink: 0, padding: '4px 8px 6px', borderBottom: '1px solid color-mix(in oklab, var(--dt-border) 65%, transparent)' },
+  qpTagStrip: { ...ROW, gap: '4px', flexShrink: 0, overflowX: 'auto', scrollbarWidth: 'none', padding: '4px 6px 2px' },
+  qpTagChip: { cursor: 'pointer', font: 'inherit', fontSize: '0.68rem', lineHeight: 1.35, padding: '1px 6px', borderRadius: '4px', border: BORDER_T, background: 'transparent', color: 'var(--ui-text-tertiary)', flexShrink: 0 },
+  qpTagChipOn: { borderColor: 'var(--primary)', color: 'var(--primary)', background: 'color-mix(in srgb, var(--primary) 12%, transparent)', fontWeight: 500 },
   qpInput: { flex: 1, minWidth: 0, font: 'inherit', color: 'var(--foreground)', background: 'transparent', border: 'none', outline: 'none', padding: 0 },
-  qpList: { ...COL, gap: '2px', flex: 1, marginTop: '2px', overflowY: 'auto', overscrollBehavior: 'contain' },
-  qpRow: { ...ROW, gap: '8px', width: '100%', padding: '4px 8px', borderRadius: 'calc(var(--radius-scalar) * 0.625rem)', background: 'transparent', border: 'none', cursor: 'default', userSelect: 'none', textAlign: 'left', font: 'inherit', color: 'inherit', transition: 'background-color 100ms ease-out, color 100ms ease-out' },
+  qpList: { ...COL, gap: '2px', flex: 1, marginTop: '2px', overflowY: 'auto', overscrollBehavior: 'contain', minHeight: '88px' },
+  qpRow: { ...ROW, gap: '8px', width: '100%', padding: '5px 8px', borderRadius: 'calc(var(--radius-scalar) * 0.625rem)', background: 'transparent', border: 'none', cursor: 'default', userSelect: 'none', textAlign: 'left', font: 'inherit', color: 'inherit', transition: 'background-color 100ms ease-out, color 100ms ease-out' },
   qpRowOn: { background: 'var(--ui-bg-tertiary)', color: 'var(--foreground)' },
   qpIcon: { display: 'grid', placeItems: 'center', width: '16px', height: '16px', flexShrink: 0, color: 'var(--ui-text-tertiary)' },
   qpName: { flexShrink: 1, fontWeight: 500, lineHeight: '1.25rem', color: 'var(--foreground)', ...TRUNC },
   qpDesc: { flex: 1, lineHeight: '1.25rem', color: 'var(--ui-text-tertiary)', ...TRUNC },
+  qpMicro: { fontSize: '0.62rem', padding: '0 4px', borderRadius: '3px', border: BORDER_T, color: 'var(--ui-text-tertiary)', flexShrink: 0, lineHeight: 1.4 },
+  qpPreview: { flexShrink: 0, marginTop: '4px', padding: '6px 8px', borderRadius: 'calc(var(--radius-scalar) * 0.5rem)', background: 'color-mix(in srgb, var(--ui-bg-secondary) 72%, transparent)', border: BORDER_T, fontSize: '0.72rem', lineHeight: 1.45, color: 'var(--ui-text-secondary)', maxHeight: '4.6rem', overflow: 'hidden' },
+  qpPreviewText: { display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden', whiteSpace: 'pre-wrap', wordBreak: 'break-word' },
+  qpHints: { ...ROW, justifyContent: 'space-between', gap: '8px', flexShrink: 0, marginTop: '4px', padding: '4px 8px 2px', borderTop: '1px solid color-mix(in oklab, var(--dt-border) 50%, transparent)', fontSize: '0.65rem', color: 'var(--ui-text-tertiary)' },
   qpIconBtn: { background: 'transparent', border: 'none', cursor: 'pointer', color: 'var(--ui-text-tertiary)', display: 'inline-flex', alignItems: 'center', padding: '2px', borderRadius: '4px', flexShrink: 0 }
+}
+
+function renderHighlightedLabel(label, tokens) {
+  if (!tokens || tokens.length === 0 || !label) return label
+  const escaped = tokens.filter(Boolean).map(tk => tk.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
+  if (escaped.length === 0) return label
+  const re = new RegExp(`(${escaped.join('|')})`, 'gi')
+  const parts = label.split(re)
+  return parts.map((p, i) => (i % 2 === 1 ? h('mark', { key: i, style: { background: 'color-mix(in srgb, var(--primary) 22%, transparent)', color: 'var(--foreground)', borderRadius: '2px', padding: '0 1px' } }, p) : p))
+}
+
+function renderTextWithTokenPills(text) {
+  if (typeof text !== 'string' || !text.includes('{{')) return text
+  const out = []
+  let last = 0
+  let idx = 0
+  for (const m of text.matchAll(ANY_TOKEN_RE)) {
+    if (m.index > last) out.push(text.slice(last, m.index))
+    const name = m[1].trim()
+    const isBuiltin = BUILTIN_VARS.has(name.toLowerCase())
+    out.push(h('span', { key: `t-${idx++}`, style: isBuiltin ? S.tokBuiltin : S.tokSlot }, `{{${name}}}`))
+    last = m.index + m[0].length
+  }
+  if (last < text.length) out.push(text.slice(last))
+  return out
 }
 
 // ── SnippetRow (memoized master row with O(1) drag shift + FLIP drop) ─────
@@ -992,6 +1222,7 @@ const SnippetRow = memo(function SnippetRow({ snippet, listRef, index, dispatch,
       h('div', { key: 'top', style: { ...ROW, gap: '6px', minWidth: 0 } },
         snippet.pinned ? h(Codicon, { key: 'pin', name: 'pinned', size: '0.75rem', style: { color: 'var(--primary)', flexShrink: 0 } }) : null,
         h('span', { key: 'lbl', style: off ? S.rowLabelOff : S.rowLabel }, snippet.label),
+        snippet.useCount > 0 ? h('span', { key: 'uc', style: S.rowUse }, `×${snippet.useCount}`) : null,
         off ? h('span', { key: 'off', style: S.rowOff }, t('manage.off')) : null
       ),
       snippet.description ? h('div', { key: 'desc', style: S.rowDesc }, snippet.description) : null,
@@ -1010,11 +1241,26 @@ const SnippetRow = memo(function SnippetRow({ snippet, listRef, index, dispatch,
 // ── SnippetForm ───────────────────────────────────────────────────────────
 const VAR_CHIPS = [
   ['{{draft}}', 'manage.varDraftTip'], ['{{clipboard}}', 'manage.varClipTip'],
-  ['{{date}}', 'manage.varDateTip'], ['{{time}}', 'manage.varTimeTip']
+  ['{{date}}', 'manage.varDateTip'], ['{{time}}', 'manage.varTimeTip'],
+  ['{{cwd}}', 'manage.varCwdTip']
 ]
 
-function SnippetForm({ draft, onDraft, t, onSubmit }) {
+function SnippetForm({ draft, onDraft, t, onSubmit, allTags = [], editMode = 'write' }) {
   const taRef = useRef(null)
+  const [tagDraft, setTagDraft] = useState('')
+  const curTags = useMemo(() => normalizeTags(draft.tags), [draft.tags])
+  const curTagSet = useMemo(() => new Set(curTags.map(x => x.toLowerCase())), [curTags])
+  const suggestedTags = useMemo(() => allTags.filter(tg => !curTagSet.has(tg.toLowerCase())), [allTags, curTagSet])
+
+  const commitTags = nextArr => onDraft({ ...draft, tags: normalizeTags(nextArr).join(', ') })
+  const addTag = raw => {
+    const clean = raw.trim()
+    if (!clean) return
+    commitTags([...curTags, clean])
+    setTagDraft('')
+  }
+  const removeTag = tg => commitTags(curTags.filter(x => x !== tg))
+
   const insertVar = token => {
     const el = taRef.current
     const cur = draft.text || ''
@@ -1024,41 +1270,81 @@ function SnippetForm({ draft, onDraft, t, onSubmit }) {
       requestAnimationFrame(() => { el.focus(); el.setSelectionRange(s + token.length, s + token.length) })
     } else onDraft({ ...draft, text: cur ? `${cur}${token}` : token })
   }
+
   const text = draft.text || ''
+  const namedSlots = useMemo(() => detectNamedSlots(text), [text])
+  const hasBrackets = useMemo(() => hasBracketPlaceholders(text), [text])
+
   return h('div', {
-    style: { ...COL, gap: '14px', flex: 1 },
+    style: { ...COL, gap: '12px', flex: 1 },
     onKeyDown: e => {
       if ((e.metaKey || e.ctrlKey) && (e.key === 'Enter' || e.key.toLowerCase() === 's')) {
         e.preventDefault(); e.stopPropagation(); onSubmit()
       }
     }
   },
-    h('div', { key: 'r1', style: { display: 'grid', gridTemplateColumns: '1.2fr 1fr', gap: '12px', flexShrink: 0 } },
-      h('div', { key: 'name', style: { ...COL, gap: '6px' } },
+    h('div', { key: 'r1', style: { display: 'grid', gridTemplateColumns: '1.1fr 1fr', gap: '12px', flexShrink: 0 } },
+      h('div', { key: 'name', style: { ...COL, gap: '5px' } },
         h('label', { key: 'l', style: S.formLabel }, t('manage.fieldLabel')),
         h(Input, { key: 'i', value: draft.label, onChange: e => onDraft({ ...draft, label: e.target.value }), placeholder: t('manage.fieldLabelPh'), autoFocus: true })
       ),
-      h('div', { key: 'tags', style: { ...COL, gap: '6px' } },
-        h('label', { key: 'l', style: S.formLabel }, t('manage.fieldTags')),
-        h(Input, { key: 'i', value: draft.tags, onChange: e => onDraft({ ...draft, tags: e.target.value }), placeholder: t('manage.fieldTagsPh') })
+      h('div', { key: 'desc', style: { ...COL, gap: '5px' } },
+        h('label', { key: 'l', style: S.formLabel }, t('manage.fieldDesc')),
+        h(Input, { key: 'i', value: draft.description, onChange: e => onDraft({ ...draft, description: e.target.value }), placeholder: t('manage.fieldDescPh') })
       )
     ),
-    h('div', { key: 'desc', style: { ...COL, gap: '6px', flexShrink: 0 } },
-      h('label', { key: 'l', style: S.formLabel }, t('manage.fieldDesc')),
-      h(Input, { key: 'i', value: draft.description, onChange: e => onDraft({ ...draft, description: e.target.value }), placeholder: t('manage.fieldDescPh') })
+    h('div', { key: 'tags', style: { ...COL, gap: '6px', flexShrink: 0 } },
+      h('label', { key: 'l', style: S.formLabel }, t('manage.fieldTags')),
+      h('div', { key: 'box', style: S.tagInputWrap },
+        ...curTags.map(tg => h('span', { key: tg, style: S.tagPillEdit },
+          `#${tg}`,
+          h('button', { key: 'x', type: 'button', style: { ...S.qpIconBtn, padding: 0 }, onClick: () => removeTag(tg) }, h(Codicon, { name: 'close', size: '0.65rem' }))
+        )),
+        h('input', {
+          key: 'in', value: tagDraft, placeholder: curTags.length === 0 ? t('manage.fieldTagsPh') : '', style: S.tagInlineInput,
+          onChange: e => {
+            const v = e.target.value
+            if (/[,，]$/.test(v)) addTag(v.slice(0, -1))
+            else setTagDraft(v)
+          },
+          onKeyDown: e => {
+            if (isImeComposing(e)) return
+            if (e.key === 'Enter') { e.preventDefault(); addTag(tagDraft) }
+            else if (e.key === 'Backspace' && !tagDraft && curTags.length > 0) removeTag(curTags[curTags.length - 1])
+          },
+          onBlur: () => { if (tagDraft.trim()) addTag(tagDraft) }
+        })
+      ),
+      suggestedTags.length > 0 ? h('div', { key: 'pool', style: { ...ROW, gap: '5px', flexWrap: 'wrap' } },
+        h('span', { key: 'el', style: { fontSize: '0.68rem', color: 'var(--ui-text-tertiary)' } }, t('manage.existingTags')),
+        ...suggestedTags.slice(0, 12).map(tg => h('button', { key: tg, type: 'button', style: S.tagChip, onClick: () => addTag(tg) }, `+ ${tg}`))
+      ) : null
     ),
     h('div', { key: 'text', style: { ...COL, gap: '8px', flex: 1 } },
       h('div', { key: 'bar', style: { ...ROW, justifyContent: 'space-between', gap: '8px', flexWrap: 'wrap' } },
-        h('div', { key: 'left', style: { ...ROW, gap: '8px' } },
+        h('div', { key: 'left', style: { ...ROW, gap: '8px', flexWrap: 'wrap' } },
           h('label', { key: 'l', style: S.formLabel }, t('manage.fieldText')),
-          h('span', { key: 'st', style: { fontSize: '0.6875rem', color: 'var(--ui-text-tertiary)' } }, `${text.length} ${t('manage.charsUnit')} · ${text.split('\n').length} ${t('manage.linesUnit')}`)
+          h('span', { key: 'st', style: { fontSize: '0.6875rem', color: 'var(--ui-text-tertiary)' } }, `${text.length} ${t('manage.charsUnit')} · ${text.split('\n').length} ${t('manage.linesUnit')}`),
+          namedSlots.length > 0 ? h('span', { key: 'sl', style: { ...ROW, gap: '4px', flexWrap: 'wrap' } },
+            ...namedSlots.map(s => h('span', { key: s, style: { ...S.tokSlot, fontSize: '0.66rem' } }, `{{${s}}}`))
+          ) : null
         ),
-        h('div', { key: 'vars', style: { ...ROW, gap: '6px', flexWrap: 'wrap' } },
-          h('span', { key: 'vl', style: { fontSize: '0.6875rem', color: 'var(--ui-text-tertiary)' } }, t('manage.varsLabel')),
+        h('div', { key: 'vars', style: { ...ROW, gap: '5px', flexWrap: 'wrap' } },
+          hasBrackets ? h('button', {
+            key: 'conv', type: 'button',
+            style: { ...S.varChip, borderColor: 'var(--warning, #d97706)', color: 'var(--warning, #d97706)' },
+            onClick: () => onDraft({ ...draft, text: convertBracketPlaceholders(text) })
+          }, t('manage.convertBrackets')) : null,
           ...VAR_CHIPS.map(([tok, tip]) => h('button', { key: tok, type: 'button', title: t(tip), onClick: () => insertVar(tok), style: S.varChip }, tok))
         )
       ),
-      h(Textarea, { key: 'ta', ref: taRef, value: draft.text, onChange: e => onDraft({ ...draft, text: e.target.value }), placeholder: t('manage.fieldTextPh'), style: S.monoTa })
+      editMode === 'preview'
+        ? h('div', { key: 'pv', style: S.card },
+            typeof Streamdown === 'function'
+              ? h('div', { style: S.prose }, h(Streamdown, { mode: 'static', controls: false, parseIncompleteMarkdown: false }, text))
+              : h('pre', { style: S.pre }, renderTextWithTokenPills(text))
+          )
+        : h(Textarea, { key: 'ta', ref: taRef, value: draft.text, onChange: e => onDraft({ ...draft, text: e.target.value }), placeholder: t('manage.fieldTextPh'), style: S.monoTa })
     )
   )
 }
@@ -1071,15 +1357,30 @@ function QuickPicker({ claimed }) {
   const show = Boolean(open && claimed)
 
   const [query, setQuery] = useState('')
+  const [activeTag, setActiveTag] = useState(null)
   const [active, setActive] = useState(0)
+  const [slotTarget, setSlotTarget] = useState(null) // { sn, slots: string[], values: Record<string,string>, mode, copyOnly, submit }
   const [anchorBox, setAnchorBox] = useState(null)
   const anchorRef = useRef(null)
   const inputRef = useRef(null)
+  const slotFirstRef = useRef(null)
   const listRef = useRef(null)
   const outsideRef = useRef(false)
 
   const snippets = useMemo(() => (show ? loadSnippets() : []), [show, version])
-  const items = useMemo(() => (show ? rankQuickSnippets(snippets, query) : []), [show, snippets, query])
+  const quickTags = useMemo(() => {
+    const seen = new Set(), out = []
+    for (let i = 0; i < snippets.length; i++) {
+      const sn = snippets[i]
+      if (sn.enabled === false) continue
+      for (const tg of (sn.tags || [])) if (!seen.has(tg)) { seen.add(tg); out.push(tg) }
+    }
+    return out
+  }, [snippets])
+
+  const effectiveQuery = activeTag ? `#${activeTag} ${query}`.trim() : query
+  const items = useMemo(() => (show ? rankQuickSnippets(snippets, effectiveQuery) : []), [show, snippets, effectiveQuery])
+  const queryTokens = useMemo(() => parseQuery(query).textTokens, [query])
 
   const measureAnchor = useCallback(() => {
     const el = anchorRef.current
@@ -1096,8 +1397,12 @@ function QuickPicker({ claimed }) {
 
   useEffect(() => {
     if (!show) return
-    setQuery(''); setActive(0); outsideRef.current = false
+    setQuery(''); setActiveTag(null); setActive(0); setSlotTarget(null); outsideRef.current = false
   }, [show])
+
+  useEffect(() => {
+    if (slotTarget) requestAnimationFrame(() => slotFirstRef.current?.focus())
+  }, [slotTarget])
 
   useEffect(() => {
     if (!show) return
@@ -1127,15 +1432,35 @@ function QuickPicker({ claimed }) {
 
   const close = ({ refocus = true } = {}) => { $quickOpen.set(false); if (refocus) refocusComposer() }
 
-  const pick = async (sn, { mode = 'block', copyOnly = false } = {}) => {
+  const executePick = async (sn, { mode = 'block', copyOnly = false, submit = false, slots = null } = {}) => {
     $quickOpen.set(false)
-    if (copyOnly) { await expandAndCopySnippet(sn, openSid, t); refocusComposer(); return }
-    if (!(await expandAndInsertSnippet(sn, openSid, { mode }, t))) {
+    if (copyOnly) { await expandAndCopySnippet(sn, openSid, t, slots); refocusComposer(); return }
+    if (submit) {
+      if (!(await expandAndSubmitSnippet(sn, openSid, { slots }, t))) {
+        host.notify({ kind: 'error', message: t('notify.submitFailed') })
+        return
+      }
+      saveSnippets(recordSnippetUsage(loadSnippets(), sn.id))
+      refocusComposer()
+      return
+    }
+    if (!(await expandAndInsertSnippet(sn, openSid, { mode, slots }, t))) {
       host.notify({ kind: 'error', message: t('notify.insertFailed') })
       return
     }
     saveSnippets(recordSnippetUsage(loadSnippets(), sn.id))
     refocusComposer()
+  }
+
+  const pick = (sn, opts = {}) => {
+    const named = detectNamedSlots(sn.text)
+    if (named.length > 0) {
+      const values = {}
+      for (const k of named) values[k] = ''
+      setSlotTarget({ sn, slots: named, values, ...opts })
+      return
+    }
+    void executePick(sn, opts)
   }
 
   const scrollActive = idx => {
@@ -1147,7 +1472,10 @@ function QuickPicker({ claimed }) {
     if ((td < 0) !== (bd > 0)) list.scrollTop += Math.abs(td) < Math.abs(bd) ? td : bd
   }
 
+  const currentItem = items[active] || null
+  const currentHasDraft = Boolean(currentItem && detectTemplateVars(currentItem.text).includes('draft'))
   const box = anchorBox
+
   return h(Popover, {
     key: 'popover',
     open: Boolean(box),
@@ -1164,48 +1492,125 @@ function QuickPicker({ claimed }) {
         key: 'content', variant: 'menu', className: 'shadow-nous z-(--z-modal-popover)',
         align: 'start', side: 'top', sideOffset: box ? box.gap : 4, collisionPadding: box ? box.edge : 8,
         style: S.qpPopover,
-        onOpenAutoFocus: e => { e.preventDefault(); inputRef.current?.focus() },
+        onOpenAutoFocus: e => { e.preventDefault(); (slotTarget ? slotFirstRef.current : inputRef.current)?.focus() },
         onCloseAutoFocus: e => e.preventDefault(),
         onInteractOutside: () => { outsideRef.current = true },
-        onEscapeKeyDown: e => { if (isImeComposing(e)) e.preventDefault() }
+        onEscapeKeyDown: e => {
+          if (isImeComposing(e)) { e.preventDefault(); return }
+          if (slotTarget) { e.preventDefault(); setSlotTarget(null); requestAnimationFrame(() => inputRef.current?.focus()) }
+        }
       },
-        h('div', { key: 'filter', style: S.qpInputRow },
-          h('span', { key: 'ic', 'aria-hidden': 'true', style: S.qpIcon }, h(Codicon, { name: 'comment-discussion', size: '0.875rem' })),
-          h('input', {
-            key: 'in', ref: inputRef, value: query, placeholder: t('quick.filterPh'), spellCheck: false, style: S.qpInput,
-            onChange: e => { setQuery(e.target.value); setActive(0) },
-            onKeyDown: e => {
-              if (isImeComposing(e)) return
-              const nextDir = e.key === 'ArrowDown' || (e.ctrlKey && e.key === 'n') ? 1 : e.key === 'ArrowUp' || (e.ctrlKey && e.key === 'p') ? -1 : 0
-              if (nextDir) {
-                e.preventDefault()
-                if (items.length) { const next = (active + nextDir + items.length) % items.length; setActive(next); requestAnimationFrame(() => scrollActive(next)) }
-              } else if (isImeSafeEnter(e)) {
-                e.preventDefault()
-                const sn = items[active]
-                if (sn) void pick(sn, e.shiftKey ? { copyOnly: true } : { mode: e.altKey ? 'inline' : 'block' })
-              }
-            }
-          }),
-          query ? h('button', { key: 'clr', type: 'button', style: S.qpIconBtn, onClick: () => { setQuery(''); setActive(0); inputRef.current?.focus() } }, h(Codicon, { name: 'close', size: '0.75rem' })) : null,
-          h('button', { key: 'mgr', type: 'button', title: t('quick.manage'), style: S.qpIconBtn, onClick: () => openManagerView() }, h(Codicon, { name: 'settings-gear', size: '0.8rem' }))
-        ),
-        h('div', { key: 'list', ref: listRef, style: S.qpList },
-          items.length === 0
-            ? h('div', { key: 'empty', style: { padding: '14px 0', textAlign: 'center', fontSize: '0.75rem', color: 'var(--ui-text-tertiary)' } }, t('quick.empty'))
-            : items.map((sn, i) => h('button', {
-                key: sn.id, type: 'button', title: sn.description || sn.label,
-                style: i === active ? { ...S.qpRow, ...S.qpRowOn } : S.qpRow,
-                onMouseMove: () => { if (active !== i) setActive(i) },
-                onClick: e => void pick(sn, e.shiftKey ? { copyOnly: true } : { mode: e.altKey ? 'inline' : 'block' })
-              },
-                h('span', { key: 'ic', 'aria-hidden': 'true', style: { ...S.qpIcon, color: sn.pinned ? 'var(--primary)' : 'var(--ui-text-tertiary)' } },
-                  h(Codicon, { name: sn.pinned ? 'pinned' : 'comment-discussion', size: '0.875rem' })
-                ),
-                h('span', { key: 'name', style: S.qpName }, sn.label),
-                sn.description ? h('span', { key: 'desc', style: S.qpDesc }, sn.description) : null
-              ))
-        )
+        slotTarget
+          ? h('div', { key: 'slot-view', style: { ...COL, gap: '8px', padding: '4px 6px' } },
+              h('div', { key: 'sh', style: { ...ROW, gap: '6px', borderBottom: BORDER_T, paddingBottom: '6px' } },
+                h('button', { key: 'bk', type: 'button', title: t('quick.slotBack'), style: S.qpIconBtn, onClick: () => { setSlotTarget(null); requestAnimationFrame(() => inputRef.current?.focus()) } }, h(Codicon, { name: 'arrow-left', size: '0.8rem' })),
+                h('span', { key: 'ttl', style: { ...S.qpName, flex: 1 } }, slotTarget.sn.label)
+              ),
+              h('div', { key: 'fields', style: { ...COL, gap: '6px', maxHeight: '11rem', overflowY: 'auto' } },
+                ...slotTarget.slots.map((name, idx) => h('div', { key: name, style: { ...COL, gap: '3px' } },
+                  h('label', { key: 'l', style: { fontSize: '0.68rem', color: 'var(--ui-text-secondary)', fontWeight: 500 } }, name),
+                  h(Input, {
+                    key: 'i', ref: idx === 0 ? slotFirstRef : null, value: slotTarget.values[name] || '', placeholder: t('quick.slotPh'),
+                    onChange: e => setSlotTarget(prev => (prev ? { ...prev, values: { ...prev.values, [name]: e.target.value } } : prev)),
+                    onKeyDown: e => {
+                      if (isImeComposing(e)) return
+                      if (isImeSafeEnter(e)) {
+                        e.preventDefault()
+                        void executePick(slotTarget.sn, { mode: slotTarget.mode, copyOnly: slotTarget.copyOnly, submit: Boolean(e.metaKey || e.ctrlKey || slotTarget.submit), slots: slotTarget.values })
+                      }
+                    }
+                  })
+                ))
+              ),
+              h('div', { key: 'spv', style: S.qpPreview },
+                h('div', { style: S.qpPreviewText }, expandTemplate(slotTarget.sn.text, { slots: slotTarget.values }).text)
+              ),
+              h('div', { key: 'sft', style: S.qpHints },
+                h('span', { key: 'h' }, t('quick.slotFillHint')),
+                h('div', { key: 'btns', style: { ...ROW, gap: '6px' } },
+                  h(Button, { key: 'ins', variant: 'outline', size: 'xs', onClick: () => void executePick(slotTarget.sn, { mode: slotTarget.mode, slots: slotTarget.values }) }, t('manage.insert')),
+                  h(Button, { key: 'snd', variant: 'default', size: 'xs', onClick: () => void executePick(slotTarget.sn, { submit: true, slots: slotTarget.values }) }, t('manage.sendNow'))
+                )
+              )
+            )
+          : [
+              h('div', { key: 'filter', style: S.qpInputRow },
+                h('span', { key: 'ic', 'aria-hidden': 'true', style: S.qpIcon }, h(Codicon, { name: 'comment-discussion', size: '0.875rem' })),
+                h('input', {
+                  key: 'in', ref: inputRef, value: query, placeholder: t('quick.filterPh'), spellCheck: false, style: S.qpInput,
+                  onChange: e => { setQuery(e.target.value); setActive(0) },
+                  onKeyDown: e => {
+                    if (isImeComposing(e)) return
+                    if (e.key === 'Tab' && quickTags.length > 0) {
+                      e.preventDefault()
+                      const idx = activeTag ? quickTags.indexOf(activeTag) : -1
+                      const nextIdx = e.shiftKey ? (idx <= 0 ? -1 : idx - 1) : (idx + 1 >= quickTags.length ? -1 : idx + 1)
+                      setActiveTag(nextIdx < 0 ? null : quickTags[nextIdx])
+                      setActive(0)
+                      return
+                    }
+                    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'e') {
+                      e.preventDefault()
+                      if (currentItem) openManagerView({ editId: currentItem.id })
+                      return
+                    }
+                    const nextDir = e.key === 'ArrowDown' || (e.ctrlKey && e.key === 'n') ? 1 : e.key === 'ArrowUp' || (e.ctrlKey && e.key === 'p') ? -1 : 0
+                    if (nextDir) {
+                      e.preventDefault()
+                      if (items.length) { const next = (active + nextDir + items.length) % items.length; setActive(next); requestAnimationFrame(() => scrollActive(next)) }
+                    } else if (isImeSafeEnter(e)) {
+                      e.preventDefault()
+                      const sn = items[active]
+                      if (sn) {
+                        if (e.metaKey || e.ctrlKey) pick(sn, { submit: true })
+                        else if (e.shiftKey) pick(sn, { copyOnly: true })
+                        else pick(sn, { mode: e.altKey ? 'inline' : 'block' })
+                      }
+                    }
+                  }
+                }),
+                (query || activeTag) ? h('button', { key: 'clr', type: 'button', style: S.qpIconBtn, onClick: () => { setQuery(''); setActiveTag(null); setActive(0); inputRef.current?.focus() } }, h(Codicon, { name: 'close', size: '0.75rem' })) : null,
+                h('button', { key: 'mgr', type: 'button', title: t('quick.manage'), style: S.qpIconBtn, onClick: () => openManagerView() }, h(Codicon, { name: 'settings-gear', size: '0.8rem' }))
+              ),
+              quickTags.length > 0 ? h('div', { key: 'tags', style: S.qpTagStrip },
+                ...quickTags.map(tg => h('button', {
+                  key: tg, type: 'button',
+                  style: activeTag === tg ? { ...S.qpTagChip, ...S.qpTagChipOn } : S.qpTagChip,
+                  onClick: () => { setActiveTag(activeTag === tg ? null : tg); setActive(0); inputRef.current?.focus() }
+                }, `#${tg}`))
+              ) : null,
+              h('div', { key: 'list', ref: listRef, style: S.qpList },
+                items.length === 0
+                  ? h('div', { key: 'empty', style: { padding: '14px 0', textAlign: 'center', fontSize: '0.75rem', color: 'var(--ui-text-tertiary)' } }, t('quick.empty'))
+                  : items.map((sn, i) => {
+                      const hasDraft = detectTemplateVars(sn.text).includes('draft')
+                      const hasSlots = detectNamedSlots(sn.text).length > 0
+                      return h('button', {
+                        key: sn.id, type: 'button', title: sn.description || sn.label,
+                        style: i === active ? { ...S.qpRow, ...S.qpRowOn } : S.qpRow,
+                        onMouseMove: () => { if (active !== i) setActive(i) },
+                        onClick: e => {
+                          if (e.metaKey || e.ctrlKey) pick(sn, { submit: true })
+                          else if (e.shiftKey) pick(sn, { copyOnly: true })
+                          else pick(sn, { mode: e.altKey ? 'inline' : 'block' })
+                        }
+                      },
+                        h('span', { key: 'ic', 'aria-hidden': 'true', style: { ...S.qpIcon, color: sn.pinned ? 'var(--primary)' : 'var(--ui-text-tertiary)' } },
+                          h(Codicon, { name: sn.pinned ? 'pinned' : 'comment-discussion', size: '0.875rem' })
+                        ),
+                        h('span', { key: 'name', style: S.qpName }, renderHighlightedLabel(sn.label, queryTokens)),
+                        sn.description ? h('span', { key: 'desc', style: S.qpDesc }, sn.description) : null,
+                        hasDraft ? h('span', { key: 'md', style: S.qpMicro }, 'draft') : null,
+                        hasSlots ? h('span', { key: 'ms', style: { ...S.qpMicro, borderColor: 'color-mix(in srgb, var(--warning, #d97706) 55%, transparent)', color: 'var(--warning, #d97706)' } }, '{{ }}') : null
+                      )
+                    })
+              ),
+              currentItem ? h('div', { key: 'preview', style: S.qpPreview },
+                h('div', { key: 'pt', style: S.qpPreviewText }, renderTextWithTokenPills(currentItem.text)),
+                currentHasDraft ? h('div', { key: 'dw', style: { fontSize: '0.64rem', color: 'var(--primary)', marginTop: '2px' } }, `↳ ${t('quick.willWrapDraft')}`) : null
+              ) : null,
+              h('div', { key: 'hints', style: S.qpHints }, h('span', { key: 'ht' }, t('quick.hints')))
+            ]
       )
     )
   )
@@ -1215,6 +1620,9 @@ function QuickPicker({ claimed }) {
 function ManagerDialog({ claimed }) {
   const open = useValue($managerOpen)
   const pendingNewText = useValue($pendingNewText)
+  const pendingEditId = useValue($pendingEditId)
+  const snippetsVersion = useValue($snippetsVersion)
+  const fileSyncOn = useValue($fileSyncEnabled)
   const show = Boolean(open && claimed)
   const t = usePluginI18n(ID)
 
@@ -1223,8 +1631,10 @@ function ManagerDialog({ claimed }) {
   const [selectedId, setSelectedId] = useState(null)
   const [editing, setEditing] = useState(null)
   const [editInitial, setEditInitial] = useState(null)
+  const [editMode, setEditMode] = useState('write')
   const [discardArm, setDiscardArm] = useState(false)
   const [previewMode, setPreviewMode] = useState('source')
+  const [simulateExpand, setSimulateExpand] = useState(false)
   const [search, setSearch] = useState('')
   const [statusFilter, setStatusFilter] = useState('all')
   const [tagFilter, setTagFilter] = useState(null)
@@ -1232,6 +1642,8 @@ function ManagerDialog({ claimed }) {
   const [selectMode, setSelectMode] = useState(false)
   const [checkedIds, setCheckedIds] = useState(() => new Set())
   const [batchArm, setBatchArm] = useState(false)
+  const [batchTagOpen, setBatchTagOpen] = useState(false)
+  const [batchTagVal, setBatchTagVal] = useState('')
   const [importMode, setImportMode] = useState('merge')
   const [importText, setImportText] = useState('')
 
@@ -1240,25 +1652,49 @@ function ManagerDialog({ claimed }) {
   const fileInputRef = useRef(null)
   const saveDraftRef = useRef(null)
 
+  const scrollToSnippet = useCallback(id => {
+    requestAnimationFrame(() => {
+      const node = listRef.current?.querySelector?.(`[data-snippet-id="${id}"]`)
+      node?.scrollIntoView?.({ block: 'nearest' })
+    })
+  }, [])
+
   useEffect(() => {
     if (!show) return
     const loaded = loadSnippets()
     setList(loaded); setSearch(''); setStatusFilter('all'); setTagFilter(null)
     setPendingDel(null); setSelectMode(false); setCheckedIds(new Set()); setBatchArm(false)
-    setImportMode('merge'); setImportText(''); setDiscardArm(false); setPreviewMode('source')
+    setBatchTagOpen(false); setBatchTagVal('')
+    setImportMode('merge'); setImportText(''); setDiscardArm(false)
+    setPreviewMode('source'); setSimulateExpand(false); setEditMode('write')
     if (typeof pendingNewText === 'string' && pendingNewText.trim()) {
-      const init = { id: null, label: '', description: '', text: pendingNewText, tags: '' }
+      const init = { id: null, label: '', description: '', text: pendingNewText, tags: '', pinned: false }
       setEditing(init); setEditInitial(init); setSelectedId(null); setView('edit')
-      $pendingNewText.set(null)
+      $pendingNewText.set(null); $pendingEditId.set(null)
+    } else if (typeof pendingEditId === 'string' && pendingEditId) {
+      const target = loaded.find(s => s.id === pendingEditId)
+      if (target) {
+        const init = { id: target.id, label: target.label, description: target.description || '', text: target.text, tags: (target.tags || []).join(', '), pinned: Boolean(target.pinned) }
+        setSelectedId(target.id); setEditing(init); setEditInitial(init); setView('edit')
+        scrollToSnippet(target.id)
+      } else {
+        setEditing(null); setEditInitial(null); setSelectedId(loaded[0]?.id ?? null); setView('preview')
+      }
+      $pendingEditId.set(null)
     } else {
       setEditing(null); setEditInitial(null); setSelectedId(loaded[0]?.id ?? null); setView('preview')
     }
   }, [show])
 
   useEffect(() => {
+    if (!show) return
+    setList(loadSnippets())
+  }, [show, snippetsVersion])
+
+  useEffect(() => {
     if (!show || typeof pendingNewText !== 'string' || !pendingNewText.trim()) return
-    const init = { id: null, label: '', description: '', text: pendingNewText, tags: '' }
-    setEditing(init); setEditInitial(init); setSelectedId(null); setView('edit')
+    const init = { id: null, label: '', description: '', text: pendingNewText, tags: '', pinned: false }
+    setEditing(init); setEditInitial(init); setSelectedId(null); setView('edit'); setEditMode('write')
     setPendingDel(null); setSelectMode(false); setDiscardArm(false)
     $pendingNewText.set(null)
   }, [show, pendingNewText])
@@ -1288,12 +1724,15 @@ function ManagerDialog({ claimed }) {
       const sn = list[i]
       if (statusFilter === 'enabled' && sn.enabled === false) continue
       if (statusFilter === 'disabled' && sn.enabled !== false) continue
+      if (statusFilter === 'unused' && (sn.useCount || 0) > 0) continue
       if (tagFilter && !(sn.tags && sn.tags.includes(tagFilter))) continue
       if (hasQ && matchAndScoreIndexed(getSearchIndex(sn), tagTokens, textTokens) < 0) continue
       out.push(sn)
     }
     return out
   }, [list, search, tagFilter, statusFilter])
+
+  const importSummary = useMemo(() => (view === 'import' ? analyzeImport(list, importText) : null), [view, list, importText])
 
   useEffect(() => {
     if (!selectMode) return
@@ -1306,7 +1745,7 @@ function ManagerDialog({ claimed }) {
 
   const isEditDirty = Boolean(
     view === 'edit' && editing && editInitial &&
-    (editing.label !== editInitial.label || editing.description !== editInitial.description || editing.tags !== editInitial.tags || editing.text !== editInitial.text)
+    (editing.label !== editInitial.label || editing.description !== editInitial.description || editing.tags !== editInitial.tags || editing.text !== editInitial.text || Boolean(editing.pinned) !== Boolean(editInitial.pinned))
   )
   useEffect(() => { if (discardArm) setDiscardArm(false) }, [editing])
   useEffect(() => {
@@ -1333,12 +1772,12 @@ function ManagerDialog({ claimed }) {
     host.notify({ kind: 'warning', message: t('manage.unsavedWarn') })
   }
   const startNew = (initialText = '') => guardDirty(() => {
-    const init = { id: null, label: '', description: '', text: initialText, tags: '' }
-    setEditing(init); setEditInitial(init); setView('edit'); setPendingDel(null); setSelectMode(false)
+    const init = { id: null, label: '', description: '', text: initialText, tags: '', pinned: false }
+    setEditing(init); setEditInitial(init); setView('edit'); setEditMode('write'); setPendingDel(null); setSelectMode(false)
   })
   const openEdit = sn => guardDirty(() => {
-    const init = { id: sn.id, label: sn.label, description: sn.description || '', text: sn.text, tags: (sn.tags || []).join(', ') }
-    setSelectedId(sn.id); setEditing(init); setEditInitial(init); setView('edit'); setPendingDel(null)
+    const init = { id: sn.id, label: sn.label, description: sn.description || '', text: sn.text, tags: (sn.tags || []).join(', '), pinned: Boolean(sn.pinned) }
+    setSelectedId(sn.id); setEditing(init); setEditInitial(init); setView('edit'); setEditMode('write'); setPendingDel(null)
   })
 
   const insertSnippet = async sn => {
@@ -1350,14 +1789,24 @@ function ManagerDialog({ claimed }) {
     } else host.notify({ kind: 'error', message: t('notify.insertFailed') })
   }
 
-  const exportAll = async () => {
+  const submitSnippet = async sn => {
+    if (sn.enabled === false) { host.notify({ kind: 'info', message: t('notify.insertDisabled') }); return }
+    if (await expandAndSubmitSnippet(sn, openSid, {}, t)) {
+      commit(recordSnippetUsage(list, sn.id))
+      $managerOpen.set(false)
+      refocusComposer()
+    } else host.notify({ kind: 'error', message: t('notify.submitFailed') })
+  }
+
+  const exportCopy = async () => {
     if (list.length === 0) { host.notify({ kind: 'info', message: t('notify.exportEmpty') }); return }
-    if (await copyTextSafe(JSON.stringify(list, null, 2))) {
-      host.notify({
-        kind: 'success', message: t('notify.exportDone'), durationMs: 6000,
-        action: { label: t('manage.downloadJson'), onClick: () => { if (downloadSnippetsFile(list)) host.notify({ kind: 'success', message: t('notify.downloaded') }) } }
-      })
-    } else if (downloadSnippetsFile(list)) host.notify({ kind: 'success', message: t('notify.downloaded') })
+    const ok = await copyTextSafe(JSON.stringify(list, null, 2))
+    host.notify(ok ? { kind: 'success', message: t('notify.exportDone') } : { kind: 'warning', message: t('notify.exportFailed') })
+  }
+
+  const exportDownload = () => {
+    if (list.length === 0) { host.notify({ kind: 'info', message: t('notify.exportEmpty') }); return }
+    if (downloadSnippetsFile(list)) host.notify({ kind: 'success', message: t('notify.downloaded') })
     else host.notify({ kind: 'warning', message: t('notify.exportFailed') })
   }
 
@@ -1412,7 +1861,7 @@ function ManagerDialog({ claimed }) {
         if (entries.length === 0) return
         commit(next)
         if (selectedId && checkedIds.has(selectedId)) { setSelectedId(next[0]?.id ?? null); setView('preview') }
-        setCheckedIds(new Set()); setSelectMode(false); setBatchArm(false)
+        setCheckedIds(new Set()); setSelectMode(false); setBatchArm(false); setBatchTagOpen(false)
         host.notify({ kind: 'info', message: `${entries.length} ${t('manage.batchDeleted')}`, durationMs: UNDO_TOAST_MS, action: { label: t('manage.undo'), onClick: () => restoreDeleted(entries) } })
         return
       }
@@ -1422,6 +1871,14 @@ function ManagerDialog({ claimed }) {
         setBatchArm(false)
         return
       }
+      case 'batch-tag': {
+        const cleanTag = (action.tag || '').trim()
+        if (!cleanTag || checkedIds.size === 0) return
+        commit(batchAddTag(list, checkedIds, cleanTag))
+        setBatchTagOpen(false); setBatchTagVal('')
+        host.notify({ kind: 'success', message: `${t('notify.batchTagged')} (#${cleanTag})` })
+        return
+      }
       case 'arm-batch-delete': setBatchArm(true); return
       case 'arm-delete': setPendingDel(pendingDel === action.id ? null : action.id); return
       case 'toggle': { const sn = list.find(x => x.id === action.id); if (sn) commit(updateSnippet(list, sn.id, { enabled: sn.enabled === false })); return }
@@ -1429,7 +1886,16 @@ function ManagerDialog({ claimed }) {
       case 'duplicate': {
         const { list: next, createdId } = duplicateSnippet(list, action.id, t('manage.copySuffix'))
         if (!createdId) return
-        commit(next); setSelectedId(createdId); setView('preview')
+        commit(next)
+        const clone = next.find(s => s.id === createdId)
+        setSelectedId(createdId)
+        if (clone) {
+          const init = { id: clone.id, label: clone.label, description: clone.description || '', text: clone.text, tags: (clone.tags || []).join(', '), pinned: false }
+          setEditing(init); setEditInitial(init); setView('edit'); setEditMode('write')
+        } else {
+          setView('preview')
+        }
+        scrollToSnippet(createdId)
         host.notify({ kind: 'success', message: t('notify.duplicated') })
         return
       }
@@ -1441,27 +1907,45 @@ function ManagerDialog({ claimed }) {
     if (!draftValid || !saveDraftRef.current) return
     saveDraftRef.current = null
     activeEditSave = null
-    const clean = { label: editing.label.trim(), description: editing.description.trim(), text: editing.text, tags: editing.tags }
+    const clean = { label: editing.label.trim(), description: editing.description.trim(), text: editing.text, tags: editing.tags, pinned: Boolean(editing.pinned) }
     let savedId = editing.id
+    const isNew = !editing.id
     if (editing.id) commit(updateSnippet(list, editing.id, clean))
     else { const next = addSnippet(list, clean); savedId = next[next.length - 1].id; commit(next) }
     setSelectedId(savedId); setEditing(null); setEditInitial(null); setDiscardArm(false); setView('preview')
+    if (isNew) scrollToSnippet(savedId)
   }
   saveDraftRef.current = view === 'edit' ? saveDraft : null
 
   const quickCombos = getEffectiveQuickCombos()
   const quickKeys = quickCombos.length > 0 ? formatComboToKeys(quickCombos[0]) : []
   const canOpenKb = typeof pluginRunAction === 'function'
+  const fileSyncSupported = canUseFileSync()
   const allChecked = filtered.length > 0 && filtered.every(sn => checkedIds.has(sn.id))
   const selectedVars = selected ? detectTemplateVars(selected.text) : []
+  const selectedSlots = selected ? detectNamedSlots(selected.text) : []
+  const previewText = selected
+    ? (simulateExpand ? expandTemplate(selected.text, { draft: '[当前草稿]', clipboard: '[剪贴板内容]', cwd: sdkCwd() || '/path/to/workspace' }).text : selected.text)
+    : ''
 
   const rightPane = view === 'edit' && editing
     ? h('main', { key: 'edit', style: S.rightPane },
-        h('div', { key: 'eh', style: S.rightHead },
-          h('h3', { key: 't', style: { fontSize: '1rem', fontWeight: 600, margin: 0, color: 'var(--foreground)' } }, editing.id ? t('manage.editTitle') : t('manage.addTitle')),
-          h('p', { key: 'd', style: { fontSize: '0.75rem', margin: 0, color: 'var(--ui-text-tertiary)' } }, t('manage.formDesc'))
+        h('div', { key: 'eh', style: { ...S.rightHead, padding: '14px 24px 12px 20px' } },
+          h('div', { key: 'er', style: { ...ROW, justifyContent: 'space-between', gap: '12px' } },
+            h('div', { key: 'el', style: { ...ROW, gap: '8px' } },
+              h('h3', { key: 't', style: { fontSize: '0.95rem', fontWeight: 600, margin: 0, color: 'var(--foreground)' } }, editing.id ? t('manage.editTitle') : t('manage.addTitle')),
+              isEditDirty ? h(Badge, { key: 'dirty', variant: 'muted', size: 'xs' }, `• ${t('manage.unsavedBadge')}`) : null
+            ),
+            h('div', { key: 'er2', style: { ...ROW, gap: '10px' } },
+              h(Button, { key: 'epin', variant: editing.pinned ? 'secondary' : 'ghost', size: 'xs', onClick: () => setEditing({ ...editing, pinned: !editing.pinned }) },
+                h(Codicon, { key: 'i', name: editing.pinned ? 'pinned' : 'pin', size: '0.75rem', style: editing.pinned ? { color: 'var(--primary)' } : null }),
+                editing.pinned ? t('manage.unpin') : t('manage.pin')
+              ),
+              h(SegmentedControl, { key: 'em', value: editMode, onChange: setEditMode, sizing: 'content', options: [{ id: 'write', label: t('manage.editWrite') }, { id: 'preview', label: t('manage.editPreview') }] })
+            )
+          )
         ),
-        h('div', { key: 'em', style: S.rightMain }, h(SnippetForm, { draft: editing, onDraft: setEditing, t, onSubmit: saveDraft })),
+        h('div', { key: 'em', style: S.rightMain }, h(SnippetForm, { draft: editing, onDraft: setEditing, t, onSubmit: saveDraft, allTags, editMode })),
         h('div', { key: 'ef', style: S.rightFoot },
           h('span', { key: 'hint', style: { fontSize: '0.72rem', color: 'var(--ui-text-tertiary)', marginRight: 'auto' } }, t('manage.formHint')),
           h(Button, { key: 'cancel', variant: discardArm ? 'destructiveOutline' : 'outline', size: 'sm', onClick: () => guardDirty(() => { setEditing(null); setEditInitial(null); setView('preview') }) }, discardArm ? t('manage.discardChanges') : t('manage.cancel')),
@@ -1479,16 +1963,22 @@ function ManagerDialog({ claimed }) {
               h(SegmentedControl, { key: 'seg', value: importMode, onChange: setImportMode, sizing: 'content', options: [{ id: 'merge', label: t('manage.importModeMerge') }, { id: 'overwrite', label: t('manage.importModeOverwrite') }] }),
               h('div', { key: 'files', style: { ...ROW, gap: '8px' } },
                 h('input', { key: 'file', ref: fileInputRef, type: 'file', accept: '.json,application/json', style: { display: 'none' }, onChange: ev => { const f = ev.target.files?.[0]; ev.target.value = ''; if (!f) return; const r = new FileReader(); r.onload = () => { if (typeof r.result === 'string') setImportText(r.result) }; r.readAsText(f) } }),
-                h(Button, { key: 'pick', variant: 'outline', size: 'xs', onClick: () => fileInputRef.current?.click() }, h(Codicon, { key: 'i', name: 'folder-opened', size: '0.75rem' }), t('manage.chooseFile')),
-                h(Button, { key: 'dl', variant: 'ghost', size: 'xs', disabled: list.length === 0, onClick: () => { if (downloadSnippetsFile(list)) host.notify({ kind: 'success', message: t('notify.downloaded') }) } }, h(Codicon, { key: 'i', name: 'desktop-download', size: '0.75rem' }), t('manage.downloadJson'))
+                h(Button, { key: 'pick', variant: 'outline', size: 'xs', onClick: () => fileInputRef.current?.click() }, h(Codicon, { key: 'i', name: 'folder-opened', size: '0.75rem' }), t('manage.chooseFile'))
               )
             ),
             h('p', { key: 'mdesc', style: { fontSize: '0.75rem', margin: 0, color: 'var(--ui-text-tertiary)', flexShrink: 0 } }, importMode === 'overwrite' ? t('manage.importModeOverwriteDesc') : t('manage.importModeMergeDesc')),
-            h(Textarea, { key: 'box', value: importText, onChange: e => setImportText(e.target.value), placeholder: t('manage.importPh'), style: { ...S.monoTa, minHeight: '200px', fontSize: '0.78rem', lineHeight: 1.6 } })
+            h(Textarea, { key: 'box', value: importText, onChange: e => setImportText(e.target.value), placeholder: t('manage.importPh'), style: { ...S.monoTa, minHeight: '200px', fontSize: '0.78rem', lineHeight: 1.6 } }),
+            importSummary ? h('div', {
+              key: 'sum',
+              style: { fontSize: '0.75rem', color: importSummary.valid ? 'var(--primary)' : 'var(--destructive, #ef4444)', flexShrink: 0 }
+            }, importSummary.valid
+              ? t('manage.importSummaryValid').replace('{total}', String(importSummary.total)).replace('{added}', String(importSummary.added)).replace('{existing}', String(importSummary.existing))
+              : t('manage.importSummaryInvalid')
+            ) : null
           ),
           h('div', { key: 'if', style: { ...S.rightFoot, justifyContent: 'flex-end' } },
             h(Button, { key: 'cancel', variant: 'outline', size: 'sm', onClick: () => setView('preview') }, t('manage.cancel')),
-            h(Button, { key: 'go', variant: 'default', size: 'sm', disabled: importText.trim() === '', onClick: () => importFrom(importText, importMode === 'overwrite') }, importMode === 'overwrite' ? t('manage.importOverwrite') : t('manage.importMerge'))
+            h(Button, { key: 'go', variant: 'default', size: 'sm', disabled: !importSummary?.valid, onClick: () => importFrom(importText, importMode === 'overwrite') }, importMode === 'overwrite' ? t('manage.importOverwrite') : t('manage.importMerge'))
           )
         )
       : selected
@@ -1499,47 +1989,56 @@ function ManagerDialog({ claimed }) {
                   h('h3', { key: 'title', style: { margin: 0, fontSize: '1.05rem', fontWeight: 600, letterSpacing: '-0.01em', ...TRUNC, color: selected.enabled === false ? 'color-mix(in srgb, var(--ui-text-tertiary) 68%, transparent)' : 'var(--foreground)' } }, selected.label),
                   selected.pinned ? h(Badge, { key: 'pb', variant: 'default', size: 'xs' }, t('manage.pinnedBadge')) : null
                 ),
-                h('div', { key: 'tr', style: { ...ROW, gap: '12px', flexShrink: 0 } },
+                h('div', { key: 'tr', style: { ...ROW, gap: '6px', flexShrink: 0 } },
+                  h(Button, { key: 'ed', variant: 'outline', size: 'xs', onClick: () => openEdit(selected) }, h(Codicon, { key: 'i', name: 'edit', size: '0.75rem' }), t('manage.edit')),
+                  h(Button, { key: 'dup', variant: 'ghost', size: 'xs', title: t('manage.duplicate'), onClick: () => dispatch({ type: 'duplicate', id: selected.id }) }, h(Codicon, { key: 'i', name: 'files', size: '0.75rem' })),
                   h(Button, { key: 'pinbtn', variant: selected.pinned ? 'secondary' : 'ghost', size: 'xs', title: selected.pinned ? t('manage.unpin') : t('manage.pin'), onClick: () => dispatch({ type: 'pin', id: selected.id }) },
-                    h(Codicon, { key: 'i', name: selected.pinned ? 'pinned' : 'pin', size: '0.75rem', style: selected.pinned ? { color: 'var(--primary)' } : null }),
-                    selected.pinned ? t('manage.unpin') : t('manage.pin')
+                    h(Codicon, { key: 'i', name: selected.pinned ? 'pinned' : 'pin', size: '0.75rem', style: selected.pinned ? { color: 'var(--primary)' } : null })
                   ),
-                  h('label', { key: 'en', style: { display: 'inline-flex', alignItems: 'center', gap: '6px', cursor: 'pointer' }, title: t('manage.toggleLabel') },
-                    h(Switch, { key: 'sw', size: 'xs', checked: selected.enabled !== false, onCheckedChange: () => dispatch({ type: 'toggle', id: selected.id }) }),
-                    h('span', { key: 'st', style: { fontSize: '0.72rem', color: 'var(--ui-text-secondary)' } }, selected.enabled === false ? t('manage.off') : t('manage.on'))
-                  )
+                  h('label', { key: 'en', style: { display: 'inline-flex', alignItems: 'center', gap: '5px', cursor: 'pointer', padding: '0 4px' }, title: t('manage.toggleLabel') },
+                    h(Switch, { key: 'sw', size: 'xs', checked: selected.enabled !== false, onCheckedChange: () => dispatch({ type: 'toggle', id: selected.id }) })
+                  ),
+                  h(Button, {
+                    key: 'del', variant: pendingDel === selected.id ? 'destructiveOutline' : 'ghost', size: 'xs',
+                    title: t('manage.del'),
+                    style: pendingDel === selected.id ? null : { color: 'var(--ui-text-tertiary)' },
+                    onClick: () => dispatch({ type: pendingDel === selected.id ? 'delete' : 'arm-delete', id: selected.id })
+                  }, h(Codicon, { key: 'i', name: 'trash', size: '0.75rem' }), pendingDel === selected.id ? t('manage.confirmDel') : null)
                 )
               ),
               selected.description ? h('p', { key: 'desc', style: { margin: 0, fontSize: '0.78rem', lineHeight: 1.5, color: 'var(--ui-text-secondary)' } }, selected.description) : null,
-              (selected.tags || []).length > 0 ? h('div', { key: 'tags', style: { display: 'flex', flexWrap: 'wrap', gap: '6px', marginTop: '2px' } }, ...selected.tags.map(tag => h(Badge, { key: tag, variant: 'muted' }, `#${tag}`))) : null
+              (selected.tags || []).length > 0 ? h('div', { key: 'tags', style: { display: 'flex', flexWrap: 'wrap', gap: '6px', marginTop: '2px' } },
+                ...selected.tags.map(tag => h('button', {
+                  key: tag, type: 'button',
+                  style: tagFilter === tag ? { ...S.tagChip, ...S.tagChipOn } : S.tagChip,
+                  onClick: () => setTagFilter(tagFilter === tag ? null : tag)
+                }, `#${tag}`))
+              ) : null
             ),
             h('div', { key: 'dm', style: S.rightMain },
-              h('div', { key: 'subbar', style: { ...ROW, justifyContent: 'space-between', gap: '12px', flexShrink: 0, flexWrap: 'wrap' } },
-                h('div', { key: 'meta', style: { ...ROW, gap: '8px', flexWrap: 'wrap' } },
+              h('div', { key: 'subbar', style: { ...ROW, justifyContent: 'space-between', gap: '10px', flexShrink: 0, flexWrap: 'wrap' } },
+                h('div', { key: 'meta', style: { ...ROW, gap: '6px', flexWrap: 'wrap' } },
                   h('span', { key: 'cl', style: S.formLabel }, t('manage.contentLabel')),
                   h('span', { key: 'stats', style: { fontSize: '0.7rem', color: 'var(--ui-text-tertiary)' } }, `${selected.text.length} ${t('manage.charsUnit')} · ${selected.text.split('\n').length} ${t('manage.linesUnit')}`),
-                  ...selectedVars.map(v => h(Badge, { key: `v-${v}`, variant: 'default', size: 'xs' }, `{{${v}}}`))
+                  ...selectedVars.map(v => h('span', { key: `v-${v}`, style: { ...S.tokBuiltin, fontSize: '0.66rem' } }, `{{${v}}}`)),
+                  ...selectedSlots.map(s => h('span', { key: `s-${s}`, style: { ...S.tokSlot, fontSize: '0.66rem' } }, `{{${s}}}`))
                 ),
-                h('div', { key: 'acts', style: { ...ROW, gap: '8px' } },
+                h('div', { key: 'acts', style: { ...ROW, gap: '6px' } },
+                  selectedVars.length > 0 ? h(Button, { key: 'sim', variant: simulateExpand ? 'secondary' : 'ghost', size: 'xs', onClick: () => setSimulateExpand(!simulateExpand) }, t('manage.simulateExpand')) : null,
                   h(SegmentedControl, { key: 'pm', value: previewMode, onChange: setPreviewMode, sizing: 'content', options: [{ id: 'source', label: t('manage.modeSource') }, { id: 'markdown', label: t('manage.modePreview') }] }),
                   h(Button, { key: 'cp', variant: 'ghost', size: 'xs', onClick: () => void expandAndCopySnippet(selected, openSid, t) }, h(Codicon, { key: 'i', name: 'copy', size: '0.75rem' }), t('manage.copy'))
                 )
               ),
-              h('div', { key: 'card', style: S.card },
+              h('div', { key: 'card', style: { ...S.card, cursor: 'text' }, title: t('manage.dblClickEditHint'), onDoubleClick: () => openEdit(selected) },
                 previewMode === 'markdown' && typeof Streamdown === 'function'
-                  ? h('div', { style: S.prose }, h(Streamdown, { mode: 'static', controls: false, parseIncompleteMarkdown: false }, selected.text))
-                  : h('pre', { style: S.pre }, selected.text)
+                  ? h('div', { style: S.prose }, h(Streamdown, { mode: 'static', controls: false, parseIncompleteMarkdown: false }, previewText))
+                  : h('pre', { style: S.pre }, simulateExpand ? previewText : renderTextWithTokenPills(previewText))
               )
             ),
             h('div', { key: 'df', style: S.rightFoot },
               h(Button, { key: 'ins', variant: 'default', size: 'sm', disabled: selected.enabled === false, onClick: () => void insertSnippet(selected) }, h(Codicon, { key: 'i', name: 'arrow-right', size: '0.8rem' }), t('manage.insert')),
-              h(Button, { key: 'ed', variant: 'outline', size: 'sm', onClick: () => openEdit(selected) }, h(Codicon, { key: 'i', name: 'edit', size: '0.78rem' }), t('manage.edit')),
-              h(Button, { key: 'dup', variant: 'ghost', size: 'sm', onClick: () => dispatch({ type: 'duplicate', id: selected.id }) }, h(Codicon, { key: 'i', name: 'files', size: '0.78rem' }), t('manage.duplicate')),
-              h(Button, {
-                key: 'del', variant: pendingDel === selected.id ? 'destructiveOutline' : 'ghost', size: 'sm',
-                style: pendingDel === selected.id ? { marginLeft: 'auto' } : { marginLeft: 'auto', color: 'var(--ui-text-tertiary)' },
-                onClick: () => dispatch({ type: pendingDel === selected.id ? 'delete' : 'arm-delete', id: selected.id })
-              }, h(Codicon, { key: 'i', name: 'trash', size: '0.78rem' }), pendingDel === selected.id ? t('manage.confirmDel') : t('manage.del'))
+              h(Button, { key: 'snd', variant: 'outline', size: 'sm', disabled: selected.enabled === false, onClick: () => void submitSnippet(selected) }, h(Codicon, { key: 'i', name: 'send', size: '0.78rem' }), t('manage.sendNow')),
+              h('span', { key: 'dhint', style: { fontSize: '0.7rem', color: 'var(--ui-text-tertiary)', marginLeft: 'auto' } }, t('manage.dblClickEditHint'))
             )
           )
         : h('main', { key: 'empty', style: { ...S.rightPane, justifyContent: 'center', alignItems: 'center', padding: '24px' } },
@@ -1561,7 +2060,27 @@ function ManagerDialog({ claimed }) {
     },
       h('div', {
         style: S.root,
-        onKeyDown: e => { if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'f') { e.preventDefault(); searchInputRef.current?.focus() } }
+        onKeyDown: e => {
+          if (isImeComposing(e)) return
+          if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'f') { e.preventDefault(); searchInputRef.current?.focus(); return }
+          const tag = e.target?.tagName?.toLowerCase()
+          const inField = tag === 'input' || tag === 'textarea' || e.target?.isContentEditable
+          if (inField || view !== 'preview' || selectMode) return
+          if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+            if (filtered.length === 0) return
+            e.preventDefault()
+            const curIdx = filtered.findIndex(s => s.id === selectedId)
+            const nextIdx = e.key === 'ArrowDown' ? (curIdx + 1) % filtered.length : (curIdx <= 0 ? filtered.length - 1 : curIdx - 1)
+            const nextSn = filtered[nextIdx]
+            if (nextSn) { setSelectedId(nextSn.id); scrollToSnippet(nextSn.id) }
+          } else if (e.key.toLowerCase() === 'e' && !e.metaKey && !e.ctrlKey && !e.altKey && selected) {
+            e.preventDefault(); openEdit(selected)
+          } else if (isImeSafeEnter(e) && selected) {
+            e.preventDefault()
+            if (e.metaKey || e.ctrlKey) void submitSnippet(selected)
+            else void insertSnippet(selected)
+          }
+        }
       },
         h('header', { key: 'header', style: S.topHeader },
           h('div', { key: 'left', style: { ...ROW, gap: '10px', minWidth: 0 } },
@@ -1570,7 +2089,15 @@ function ManagerDialog({ claimed }) {
             h(Badge, { key: 'cnt', variant: 'muted' }, `${t('manage.countTotal')} ${list.length} · ${t('manage.countEnabled')} ${enabledCount}`),
             h(DialogDescription, { key: 'desc', className: 'sr-only' }, t('manage.desc'))
           ),
-          h('div', { key: 'right', style: { ...ROW, gap: '10px', flexShrink: 0 } },
+          h('div', { key: 'right', style: { ...ROW, gap: '8px', flexShrink: 0 } },
+            fileSyncSupported ? h('button', {
+              key: 'sync', type: 'button', title: t('manage.syncTip'),
+              style: { ...S.shortcutBtn, cursor: 'pointer', borderColor: fileSyncOn ? 'var(--primary)' : undefined, color: fileSyncOn ? 'var(--primary)' : 'var(--ui-text-tertiary)' },
+              onClick: () => void toggleFileSync(t)
+            },
+              h('span', { key: 'dot', style: { width: '6px', height: '6px', borderRadius: '999px', background: fileSyncOn ? 'var(--primary)' : 'var(--ui-text-tertiary)', opacity: fileSyncOn ? 1 : 0.45 } }),
+              h('span', { key: 'sl' }, fileSyncOn ? t('manage.syncOn') : t('manage.syncOff'))
+            ) : null,
             h('button', {
               key: 'shortcut', type: 'button', title: t('manage.shortcutTip'),
               style: { ...S.shortcutBtn, cursor: canOpenKb ? 'pointer' : 'default' },
@@ -1586,11 +2113,22 @@ function ManagerDialog({ claimed }) {
         ),
         h('div', { key: 'split', style: S.split },
           h('aside', { key: 'left', style: S.leftPane },
-            h('div', { key: 'controls', style: S.leftCtrl },
-              h(SearchField, { key: 'search', variant: 'box', value: search, onChange: setSearch, placeholder: t('manage.searchPh'), inputRef: searchInputRef, escapeClears: true }),
-              h(SegmentedControl, { key: 'status', value: statusFilter, onChange: setStatusFilter, sizing: 'equal', className: 'w-full', options: [{ id: 'all', label: t('manage.statusAll') }, { id: 'enabled', label: t('manage.statusEnabled') }, { id: 'disabled', label: t('manage.statusDisabled') }] }),
-              allTags.length > 0 ? h('div', { key: 'tags', style: S.tagBar }, ...allTags.map(tag => h('button', { key: tag, type: 'button', style: tagFilter === tag ? { ...S.tagChip, ...S.tagChipOn } : S.tagChip, onClick: () => setTagFilter(tagFilter === tag ? null : tag) }, `#${tag}`))) : null
-            ),
+            selectMode
+              ? h('div', { key: 'bctrl', style: { ...S.leftCtrl, borderBottom: BORDER_T } },
+                  h('div', { key: 'br', style: { ...ROW, justifyContent: 'space-between', gap: '8px' } },
+                    h('span', { key: 'cnt', style: { fontSize: '0.78rem', fontWeight: 500, color: 'var(--foreground)' } }, `${t('manage.selectedCount')} ${checkedIds.size}`),
+                    h('div', { key: 'ba', style: { ...ROW, gap: '6px' } },
+                      h(Button, { key: 'all', variant: 'ghost', size: 'xs', disabled: filtered.length === 0, onClick: () => setCheckedIds(allChecked ? new Set() : new Set(filtered.map(s => s.id))) }, allChecked ? t('manage.unselectAll') : t('manage.selectAll')),
+                      h(Button, { key: 'done', variant: 'outline', size: 'xs', onClick: () => { setSelectMode(false); setCheckedIds(new Set()); setBatchArm(false); setBatchTagOpen(false) } }, t('manage.cancelSelect'))
+                    )
+                  )
+                )
+              : h('div', { key: 'controls', style: S.leftCtrl },
+                  h(SearchField, { key: 'search', variant: 'box', value: search, onChange: setSearch, placeholder: t('manage.searchPh'), inputRef: searchInputRef, escapeClears: true }),
+                  h(SegmentedControl, { key: 'status', value: statusFilter, onChange: setStatusFilter, sizing: 'equal', className: 'w-full', options: [{ id: 'all', label: t('manage.statusAll') }, { id: 'enabled', label: t('manage.statusEnabled') }, { id: 'disabled', label: t('manage.statusDisabled') }, { id: 'unused', label: t('manage.statusUnused') }] }),
+                  allTags.length > 0 ? h('div', { key: 'tags', style: S.tagBar }, ...allTags.map(tag => h('button', { key: tag, type: 'button', style: tagFilter === tag ? { ...S.tagChip, ...S.tagChipOn } : S.tagChip, onClick: () => setTagFilter(tagFilter === tag ? null : tag) }, `#${tag}`))) : null,
+                  !dragEnabled && list.length > 1 ? h('div', { key: 'dh', style: { fontSize: '0.68rem', color: 'var(--ui-text-tertiary)' } }, t('manage.dragDisabledHint')) : null
+                ),
             h('div', { key: 'list', ref: listRef, className: 'scroll-fade-y', style: S.leftList },
               list.length === 0
                 ? h(EmptyState, { key: 'empty', title: t('manage.emptyTitle'), description: t('manage.emptyDesc'), action: h(Button, { variant: 'outline', size: 'sm', onClick: () => startNew('') }, t('manage.add')) })
@@ -1602,18 +2140,30 @@ function ManagerDialog({ claimed }) {
                       selectMode, checked: checkedIds.has(sn.id), onToggleCheck
                     }))
             ),
-            h('div', { key: 'lfooter', style: S.leftFoot }, ...(selectMode ? [
-              h('span', { key: 'cnt', style: { fontSize: '0.72rem', color: 'var(--ui-text-tertiary)', marginRight: 'auto' } }, checkedIds.size, ' ', t('manage.selectedCount')),
-              h(Button, { key: 'all', variant: 'ghost', size: 'xs', disabled: filtered.length === 0, onClick: () => setCheckedIds(allChecked ? new Set() : new Set(filtered.map(s => s.id))) }, allChecked ? t('manage.unselectAll') : t('manage.selectAll')),
-              h(Button, { key: 'en', variant: 'ghost', size: 'xs', disabled: checkedIds.size === 0, onClick: () => dispatch({ type: 'batch-toggle', enabled: true }) }, t('manage.enableSelected')),
-              h(Button, { key: 'dis', variant: 'ghost', size: 'xs', disabled: checkedIds.size === 0, onClick: () => dispatch({ type: 'batch-toggle', enabled: false }) }, t('manage.disableSelected')),
-              h(Button, { key: 'del', variant: batchArm ? 'destructiveOutline' : 'ghost', size: 'xs', disabled: checkedIds.size === 0, onClick: () => dispatch({ type: batchArm ? 'batch-delete' : 'arm-batch-delete' }) }, batchArm ? t('manage.batchConfirmDel') : t('manage.batchDelete')),
-              h(Button, { key: 'done', variant: 'outline', size: 'xs', onClick: () => { setSelectMode(false); setCheckedIds(new Set()); setBatchArm(false) } }, t('manage.cancelSelect'))
-            ] : [
+            h('div', { key: 'lfooter', style: S.leftFoot }, ...(selectMode ? (
+              batchTagOpen
+                ? [
+                    h(Input, {
+                      key: 'bti', value: batchTagVal, placeholder: t('manage.batchTagPh'), autoFocus: true,
+                      style: { flex: 1, minWidth: '80px', height: '28px', fontSize: '0.75rem' },
+                      onChange: e => setBatchTagVal(e.target.value),
+                      onKeyDown: e => { if (isImeSafeEnter(e)) { e.preventDefault(); dispatch({ type: 'batch-tag', tag: batchTagVal }) } else if (e.key === 'Escape') { e.stopPropagation(); setBatchTagOpen(false) } }
+                    }),
+                    h(Button, { key: 'btok', variant: 'default', size: 'xs', disabled: !batchTagVal.trim(), onClick: () => dispatch({ type: 'batch-tag', tag: batchTagVal }) }, t('manage.batchTagApply')),
+                    h(Button, { key: 'btc', variant: 'ghost', size: 'xs', onClick: () => { setBatchTagOpen(false); setBatchTagVal('') } }, t('manage.cancel'))
+                  ]
+                : [
+                    h(Button, { key: 'en', variant: 'ghost', size: 'xs', disabled: checkedIds.size === 0, onClick: () => dispatch({ type: 'batch-toggle', enabled: true }) }, t('manage.enableSelected')),
+                    h(Button, { key: 'dis', variant: 'ghost', size: 'xs', disabled: checkedIds.size === 0, onClick: () => dispatch({ type: 'batch-toggle', enabled: false }) }, t('manage.disableSelected')),
+                    h(Button, { key: 'tag', variant: 'ghost', size: 'xs', disabled: checkedIds.size === 0, onClick: () => setBatchTagOpen(true) }, t('manage.batchAddTag')),
+                    h(Button, { key: 'del', variant: batchArm ? 'destructiveOutline' : 'ghost', size: 'xs', style: { marginLeft: 'auto' }, disabled: checkedIds.size === 0, onClick: () => dispatch({ type: batchArm ? 'batch-delete' : 'arm-batch-delete' }) }, batchArm ? t('manage.batchConfirmDel') : t('manage.batchDelete'))
+                  ]
+            ) : [
               h(Button, { key: 'sel', variant: 'ghost', size: 'xs', disabled: list.length === 0, onClick: () => { setSelectMode(true); setCheckedIds(new Set()); setBatchArm(false); setPendingDel(null) } }, h(Codicon, { key: 'i', name: 'checklist', size: '0.78rem' }), t('manage.select')),
               h('span', { key: 'sp', style: { flex: 1 } }),
               h(Button, { key: 'imp', variant: 'ghost', size: 'xs', onClick: () => guardDirty(() => { setImportText(''); setImportMode('merge'); setView('import') }) }, h(Codicon, { key: 'i', name: 'cloud-download', size: '0.78rem' }), t('manage.import')),
-              h(Button, { key: 'exp', variant: 'ghost', size: 'xs', disabled: list.length === 0, onClick: () => void exportAll() }, h(Codicon, { key: 'i', name: 'cloud-upload', size: '0.78rem' }), t('manage.export'))
+              h(Button, { key: 'expcp', variant: 'ghost', size: 'xs', title: t('manage.copyJson'), disabled: list.length === 0, onClick: () => void exportCopy() }, h(Codicon, { key: 'i', name: 'copy', size: '0.76rem' }), t('manage.export')),
+              h(Button, { key: 'expdl', variant: 'ghost', size: 'xs', title: t('manage.downloadJson'), disabled: list.length === 0, onClick: exportDownload }, h(Codicon, { key: 'i', name: 'desktop-download', size: '0.78rem' }))
             ]))
           ),
           rightPane
@@ -1639,7 +2189,11 @@ export default {
     cachedStore = null
     cachedSnippets = null
     pluginOs = ctx.os || null
+    pluginFiles = ctx.files || null
     pluginRunAction = typeof ctx.runAction === 'function' ? ctx.runAction : null
+    lastSyncedMtime = 0
+    $fileSyncEnabled.set(Boolean(store?.get?.(FILE_SYNC_KEY, false) && canUseFileSync()))
+    if ($fileSyncEnabled.get()) void syncFromFileIfNewer({ notify: false })
 
     const disposeI18n = ctx.i18n.register(LOCALES)
     const ti18n = ctx.i18n.t
@@ -1674,8 +2228,10 @@ export default {
 
     ctx.onDispose?.(() => {
       langObserver?.disconnect()
-      store = cachedStore = cachedSnippets = pluginOs = pluginRunAction = activeEditSave = ti18nStatic = openSid = null
-      $activeHostKey.set(null); $pendingNewText.set(null); $quickOpen.set(false); $managerOpen.set(false); $dragState.set(null)
+      store = cachedStore = cachedSnippets = pluginOs = pluginFiles = pluginRunAction = activeEditSave = ti18nStatic = openSid = null
+      lastSyncedMtime = 0
+      $activeHostKey.set(null); $pendingNewText.set(null); $pendingEditId.set(null); $fileSyncEnabled.set(false)
+      $quickOpen.set(false); $managerOpen.set(false); $dragState.set(null)
       mountedHosts.clear()
       if (typeof document !== 'undefined') delete document.body.dataset.snippetsCommitting
       disposeI18n?.()

@@ -98,6 +98,11 @@ const {
   scoreSnippetMatch,
   rankQuickSnippets,
   detectTemplateVars,
+  detectNamedSlots,
+  hasBracketPlaceholders,
+  convertBracketPlaceholders,
+  analyzeImport,
+  batchAddTag,
   expandTemplate,
   formatComboToKeys,
   computeQuickAnchorMetrics,
@@ -370,4 +375,37 @@ test('isComposerHostVisible blocks keep-alive hidden panes, inert/modal-covered,
   assert.equal(isComposerHostVisible(makeHost({ rects: 0 })), false)
   assert.equal(isComposerHostVisible(makeHost({ rect: { left: 0, top: 0, right: 0, bottom: 0, width: 0, height: 0 } })), false)
   assert.equal(isComposerHostVisible(null), false)
+})
+
+test('v2.1.0 named slots, cwd variable, and bracket placeholder conversion', () => {
+  const txt = '操作 {{操作}} 在 {{cwd}} 耗时 {{时间}}，日期 {{date}}，再次 {{操作}}'
+  assert.deepEqual(detectTemplateVars(txt), ['cwd', 'date'])
+  assert.deepEqual(detectNamedSlots(txt), ['操作', '时间'])
+  const out = expandTemplate(txt, { cwd: '/repo', slots: { 操作: '构建', 时间: '12s' }, now: new Date(2026, 11, 7, 1, 30) })
+  assert.equal(out.text, '操作 构建 在 /repo 耗时 12s，日期 2026-12-07，再次 构建')
+  assert.equal(out.replacesDraft, false)
+
+  assert.equal(hasBracketPlaceholders('问题是：【填写问题】'), true)
+  assert.equal(hasBracketPlaceholders('无占位符'), false)
+  assert.equal(convertBracketPlaceholders('问题是：【填写问题】，约束：【现实约束】'), '问题是：{{填写问题}}，约束：{{现实约束}}')
+})
+
+test('v2.1.0 analyzeImport, batchAddTag, and unused status filter', () => {
+  let list = addSnippet([], { label: 'A', text: 'a', tags: ['t1'] }, 100)
+  list = addSnippet(list, { label: 'B', text: 'b', tags: [] }, 200)
+  list = [{ ...list[0], useCount: 3 }, list[1]]
+
+  assert.equal(matchesFilter(list[0], '', null, 'unused'), false)
+  assert.equal(matchesFilter(list[1], '', null, 'unused'), true)
+
+  const tagged = batchAddTag(list, new Set([list[0].id, list[1].id]), '工程', 300)
+  assert.deepEqual(tagged[0].tags, ['t1', '工程'])
+  assert.deepEqual(tagged[1].tags, ['工程'])
+
+  const incoming = JSON.stringify([
+    { id: list[0].id, label: 'A2', text: 'a2' },
+    { id: 'brand-new', label: 'C', text: 'c' }
+  ])
+  assert.deepEqual(analyzeImport(list, incoming), { valid: true, total: 2, added: 1, existing: 1 })
+  assert.deepEqual(analyzeImport(list, '{bad json'), { valid: false, total: 0, added: 0, existing: 0 })
 })
