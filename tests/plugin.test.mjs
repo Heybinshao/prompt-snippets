@@ -56,7 +56,10 @@ export async function load(url, context, nextLoad) {
       shortCircuit: true,
       format: 'module',
       source: \`
+        export const memo = (c) => c;
+        export const useCallback = (fn) => fn;
         export const useEffect = () => {};
+        export const useLayoutEffect = () => {};
         export const useMemo = (fn) => fn();
         export const useRef = (v) => ({ current: v });
         export const useState = (v) => [typeof v === 'function' ? v() : v, () => {}];
@@ -96,7 +99,9 @@ const {
   rankQuickSnippets,
   detectTemplateVars,
   expandTemplate,
-  formatComboToKeys
+  formatComboToKeys,
+  computeQuickAnchorMetrics,
+  isImeComposing
 } = mod
 
 test('normalizeTags trims, splits CN/EN commas, and dedupes case-insensitively', () => {
@@ -267,4 +272,75 @@ test('formatComboToKeys renders macOS and non-macOS keycaps cleanly', () => {
   assert.deepEqual(formatComboToKeys('mod+shift+k', false), ['Ctrl', 'Shift', 'K'])
   assert.deepEqual(formatComboToKeys('mod+ctrl+n', true), ['⌃', '⌘', 'N'])
   assert.deepEqual(formatComboToKeys('', true), [])
+})
+
+test('computeQuickAnchorMetrics aligns QuickPicker 1:1 with official `/` composer-root box', () => {
+  // Case 1: Portal shell with 6px (0.375rem) top drag padding on composer-root
+  const portalRoot = {
+    clientLeft: 0,
+    getBoundingClientRect: () => ({ left: 200, top: 600, width: 640, height: 152, bottom: 752 })
+  }
+  const portalFade = {
+    clientLeft: 0,
+    clientTop: 0,
+    offsetWidth: 640,
+    offsetHeight: 146,
+    getBoundingClientRect: () => ({ left: 200, top: 606, width: 640, height: 146, bottom: 752 })
+  }
+  const portalAnchor = {
+    offsetParent: portalFade,
+    closest: sel => (sel === '[data-slot="composer-root"]' ? portalRoot : null)
+  }
+  const m1 = computeQuickAnchorMetrics(portalAnchor)
+  assert.deepEqual(m1, { left: 8, top: -6, height: 152, edge: 8, gap: 4 })
+
+  // Case 2: Classic shell with 1px composer-surface border + 32px ComposerCodingStatus
+  const classicRoot = {
+    clientLeft: 0,
+    getBoundingClientRect: () => ({ left: 200, top: 600, width: 640, height: 180, bottom: 780 })
+  }
+  const classicFade = {
+    clientLeft: 0,
+    clientTop: 0,
+    offsetWidth: 638,
+    offsetHeight: 146,
+    getBoundingClientRect: () => ({ left: 201, top: 633, width: 638, height: 146, bottom: 779 })
+  }
+  const classicAnchor = {
+    offsetParent: classicFade,
+    closest: sel => (sel === '[data-slot="composer-root"]' ? classicRoot : null)
+  }
+  const m2 = computeQuickAnchorMetrics(classicAnchor)
+  assert.deepEqual(m2, { left: 7, top: -33, height: 180, edge: 8, gap: 4 })
+
+  // Case 3: Scaled ancestor (transform: scale(1.25))
+  const scaledRoot = {
+    clientLeft: 0,
+    getBoundingClientRect: () => ({ left: 250, top: 750, width: 800, height: 190, bottom: 940 })
+  }
+  const scaledFade = {
+    clientLeft: 0,
+    clientTop: 0,
+    offsetWidth: 640,
+    offsetHeight: 146,
+    getBoundingClientRect: () => ({ left: 250, top: 757.5, width: 800, height: 182.5, bottom: 940 })
+  }
+  const scaledAnchor = {
+    offsetParent: scaledFade,
+    closest: sel => (sel === '[data-slot="composer-root"]' ? scaledRoot : null)
+  }
+  const m3 = computeQuickAnchorMetrics(scaledAnchor)
+  assert.deepEqual(m3, { left: 8, top: -6, height: 152, edge: 8, gap: 4 })
+
+  // Case 4: Graceful fallback when anchor is null
+  assert.deepEqual(computeQuickAnchorMetrics(null), { left: 8, top: 0, height: 0, edge: 8, gap: 4 })
+})
+
+test('isImeComposing detects direct, nativeEvent, and keyCode 229 composition states', () => {
+  assert.equal(isImeComposing({ key: 'ArrowDown', isComposing: false }), false)
+  assert.equal(isImeComposing({ key: 'ArrowDown', isComposing: true }), true)
+  assert.equal(isImeComposing({ key: 'Escape', nativeEvent: { isComposing: true } }), true)
+  assert.equal(isImeComposing({ key: 'Process', keyCode: 229 }), true)
+  assert.equal(isImeComposing({ key: 'Process', nativeEvent: { keyCode: 229 } }), true)
+  assert.equal(isImeComposing(null), false)
 })
