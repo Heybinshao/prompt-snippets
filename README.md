@@ -112,6 +112,39 @@ hermes plugins update prompt-snippets
 - **备份与迁移**：管理窗左下直接「复制 JSON」或「下载 `.json`」；导入支持合并或覆盖，并带导入前摘要
 - **卸载**：删除 `~/.hermes/desktop-plugins/prompt-snippets/` 目录即可
 
+---
+
+## 配套 Agent Skill（让 Hermes 帮你写片段）
+
+仓库内置了一个零依赖的配套 Skill [`skills/prompt-snippets-authoring`](skills/prompt-snippets-authoring/SKILL.md)（附带机械校验脚本 `scripts/validate_snippets.py`），装上后可以直接让 Hermes 按 v2.1.0 规范帮你编写、批量转换与维护片段：
+
+- 自动按插件 Schema 生成顶层 JSON 数组（含固定 `id`、`tags`、`pinned` 等字段）
+- 自动选用 6 个内置变量（`{{draft}}`/`{{clipboard}}`/`{{cwd}}`/`{{date}}`/`{{time}}`/`{{datetime}}`）与 QuickPicker 原地填参槽位 `{{槽位名}}`
+- 交付前自动运行 `validate_snippets.py` 校验字段完整、`id` 唯一、无遗留静态占位符
+- 开启「本地同步」时可直接合并写回 `~/.hermes/plugin-data/prompt-snippets/snippets.json`（打开浮窗即热加载）；未开启时产出标准 `.json` 导入文件
+
+### 安装配套 Skill
+
+```bash
+hermes skills install Heybinshao/prompt-snippets/skills/prompt-snippets-authoring
+```
+
+也可以手动把本仓库的 `skills/prompt-snippets-authoring/` 目录复制到 `~/.hermes/skills/prompt-snippets-authoring/`。
+
+### 使用示例
+
+直接对 Hermes 说：
+
+```text
+帮我写一条代码审查的提示词片段加进 prompt-snippets，支持包裹当前草稿并带一个 {{重点关注}} 槽位。
+```
+
+```text
+把这份提示词合集整理成 prompt-snippets 可导入的 JSON，打上对应标签并跑一遍校验。
+```
+
+---
+
 ## 技术说明
 
 - 插入与直发全部走 Hermes 官方 `host.composer` 接口（`insertText` / `getDraft` / `setDraft` / `submit` / `focus`），按会话精确寻址、零 DOM 侵入
