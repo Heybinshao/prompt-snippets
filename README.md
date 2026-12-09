@@ -152,8 +152,6 @@ hermes skills install Heybinshao/prompt-snippets/skills/prompt-snippets-authorin
 - 浮窗与管理窗口全部采用官方 SDK 组件渲染，自动跟随应用主题与语言（EN / 简中 / 繁體）
 - 插件热重载 / 停用时自动清理全部状态与监听器，无残留
 
----
-
 ## 关于作者
 
 **彬少** —— 一个什么都折腾一下的人：装系统 · 玩AI · 搭知识库 · 做设计。这个仓库里的东西都是我自己的卡点长出来的，日常在用，做完就开源。
