@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Validate a prompt-snippets v2.1+ JSON file before import or local sync write."""
+"""Validate a prompt-snippets v2.4+ JSON file before import or local sync write."""
 
 from __future__ import annotations
 
@@ -8,9 +8,12 @@ import re
 import sys
 from pathlib import Path
 
-BUILTIN_VARS = {"draft", "clipboard", "date", "time", "datetime", "cwd"}
+BUILTIN_VARS = {
+    "draft", "clipboard", "date", "time", "datetime", "weekday",
+    "project", "model", "cwd", "profile", "session",
+}
+EMPTY_BRACE_RE = re.compile(r"\{\{\s*\}\}")
 ANY_TOKEN_RE = re.compile(r"\{\{\s*([^{}\n]+?)\s*\}\}")
-BRACKET_SLOT_RE = re.compile(r"【([^【】\n]{1,40})】")
 
 
 def validate_file(path: Path) -> int:
@@ -73,11 +76,14 @@ def validate_file(path: Path) -> int:
                 errors.append(f"{prefix}: '{bool_field}' must be a boolean")
 
         if isinstance(text, str):
-            bracket_hits = BRACKET_SLOT_RE.findall(text)
-            if bracket_hits:
-                warnings.append(
-                    f"{prefix} ({label!r}): found 【...】 placeholders {bracket_hits}; consider converting to {{{{slot}}}} for QuickPicker inline fill"
-                )
+            if EMPTY_BRACE_RE.search(text):
+                errors.append(f"{prefix} ({label!r}): contains empty '{{{{}}}}' placeholder")
+            for m in ANY_TOKEN_RE.finditer(text):
+                raw_inner = m.group(1).strip()
+                if raw_inner.startswith("#") or raw_inner.startswith("/"):
+                    warnings.append(
+                        f"{prefix} ({label!r}): token '{{{{{raw_inner}}}}}' looks like unsupported conditional syntax (not supported in v2.4+)"
+                    )
 
     for w in warnings:
         print(f"WARN: {w}")
@@ -92,10 +98,14 @@ def validate_file(path: Path) -> int:
     for item in data:
         for m in ANY_TOKEN_RE.finditer(item["text"]):
             name = m.group(1).strip()
+            if not name:
+                continue
             if name.lower() in BUILTIN_VARS:
                 builtin_used.add(name.lower())
-            elif name:
-                slots_used.add(name)
+            else:
+                slot_name = re.split(r"[|=:]", name, maxsplit=1)[0].rstrip("?").strip()
+                if slot_name:
+                    slots_used.add(slot_name)
 
     print(
         f"OK: {len(data)} valid snippet(s), {len(seen_ids)} explicit id(s), "

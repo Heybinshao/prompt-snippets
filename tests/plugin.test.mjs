@@ -99,11 +99,21 @@ const {
   rankQuickSnippets,
   detectTemplateVars,
   detectNamedSlots,
-  hasBracketPlaceholders,
-  convertBracketPlaceholders,
+  detectSlotSpecs,
+  parseSlotToken,
+  formatSlotToken,
+  initialSlotValues,
+  mergeSlotHistory,
+  projectNameFromCwd,
+  tokenizeTemplateForHighlight,
+  extractSlotCandidateFromSelection,
+  replaceSelectionWithSlot,
+  BUILTIN_VAR_SPECS,
   analyzeImport,
   batchAddTag,
   expandTemplate,
+  expandPreviewTemplate,
+  visibleTagSlice,
   formatComboToKeys,
   computeQuickAnchorMetrics,
   isComposerHostVisible,
@@ -377,17 +387,13 @@ test('isComposerHostVisible blocks keep-alive hidden panes, inert/modal-covered,
   assert.equal(isComposerHostVisible(null), false)
 })
 
-test('v2.1.0 named slots, cwd variable, and bracket placeholder conversion', () => {
+test('v2.1.0 named slots and cwd variable', () => {
   const txt = '操作 {{操作}} 在 {{cwd}} 耗时 {{时间}}，日期 {{date}}，再次 {{操作}}'
   assert.deepEqual(detectTemplateVars(txt), ['cwd', 'date'])
   assert.deepEqual(detectNamedSlots(txt), ['操作', '时间'])
   const out = expandTemplate(txt, { cwd: '/repo', slots: { 操作: '构建', 时间: '12s' }, now: new Date(2026, 11, 7, 1, 30) })
   assert.equal(out.text, '操作 构建 在 /repo 耗时 12s，日期 2026-12-07，再次 构建')
   assert.equal(out.replacesDraft, false)
-
-  assert.equal(hasBracketPlaceholders('问题是：【填写问题】'), true)
-  assert.equal(hasBracketPlaceholders('无占位符'), false)
-  assert.equal(convertBracketPlaceholders('问题是：【填写问题】，约束：【现实约束】'), '问题是：{{填写问题}}，约束：{{现实约束}}')
 })
 
 test('v2.1.0 analyzeImport, batchAddTag, and unused status filter', () => {
@@ -408,4 +414,203 @@ test('v2.1.0 analyzeImport, batchAddTag, and unused status filter', () => {
   ])
   assert.deepEqual(analyzeImport(list, incoming), { valid: true, total: 2, added: 1, existing: 1 })
   assert.deepEqual(analyzeImport(list, '{bad json'), { valid: false, total: 0, added: 0, existing: 0 })
+})
+
+test('v2.3.0 exposes all 11 built-in variables including project/profile/model/weekday/session', () => {
+  assert.deepEqual(
+    BUILTIN_VAR_SPECS.map(s => s.key).sort(),
+    ['clipboard', 'cwd', 'date', 'datetime', 'draft', 'model', 'profile', 'project', 'session', 'time', 'weekday']
+  )
+  assert.equal(projectNameFromCwd('/Users/xiebin/Projects/prompt-snippets/'), 'prompt-snippets')
+  assert.equal(projectNameFromCwd(''), '')
+
+  const res = expandTemplate(
+    'At {{datetime}} ({{weekday}}) in {{project}} [{{cwd}}] profile={{profile}} model={{model}} sid={{session}}',
+    {
+      cwd: '/Users/xiebin/Projects/demo-app',
+      profile: 'chengxuyuan',
+      model: 'claude-sonnet',
+      session: 'sess-42',
+      now: new Date(2026, 11, 11, 8, 5), // 2026-12-11 is Friday
+      locale: 'zh'
+    }
+  )
+  assert.equal(
+    res.text,
+    'At 2026-12-11 08:05 (星期五) in demo-app [/Users/xiebin/Projects/demo-app] profile=chengxuyuan model=claude-sonnet sid=sess-42'
+  )
+  assert.equal(res.replacesDraft, false)
+
+  const enDay = expandTemplate('{{weekday}}', { now: new Date(2026, 11, 11, 8, 5), locale: 'en' })
+  assert.equal(enDay.text, 'Friday')
+})
+
+test('v2.4.0 selection-to-slot strips wrapper brackets, preserves spaces, and rejects unsafe selections', () => {
+  // Positive cases: angle brackets, Chinese brackets, square brackets, plain words
+  assert.equal(extractSlotCandidateFromSelection('<任务名>'), '任务名')
+  assert.equal(extractSlotCandidateFromSelection('【目标受众】'), '目标受众')
+  assert.equal(extractSlotCandidateFromSelection('[file_path]'), 'file_path')
+  assert.equal(extractSlotCandidateFromSelection('某产品名'), '某产品名')
+
+  // Replace preserves surrounding spaces and computes exact caret position
+  const src = '新建 ~/tmp/{{date}}-<任务名>/交接.md'
+  const start = src.indexOf('<任务名>')
+  const res = replaceSelectionWithSlot(src, start, start + '<任务名>'.length)
+  assert.equal(res.name, '任务名')
+  assert.equal(res.token, '{{任务名}}')
+  assert.equal(res.nextText, '新建 ~/tmp/{{date}}-{{任务名}}/交接.md')
+  assert.equal(res.caret, start + '{{任务名}}'.length)
+
+  const spaced = replaceSelectionWithSlot('改写 <风格> 文本', 2, 8) // " <风格> "
+  assert.equal(spaced.nextText, '改写 {{风格}} 文本')
+
+  // Negative cases: empty, multiline, already {{...}}, built-in var name, >24 chars, modifier chars
+  assert.equal(extractSlotCandidateFromSelection('   '), null)
+  assert.equal(extractSlotCandidateFromSelection('第一行\n第二行'), null)
+  assert.equal(extractSlotCandidateFromSelection('{{date}}'), null)
+  assert.equal(extractSlotCandidateFromSelection('date'), null)
+  assert.equal(extractSlotCandidateFromSelection('DRAFT'), null)
+  assert.equal(extractSlotCandidateFromSelection('这是一段超过二十四个字的非常长的段落文字不能误转为槽位名'), null)
+  assert.equal(extractSlotCandidateFromSelection('风格|简洁'), null)
+  assert.equal(replaceSelectionWithSlot('hello', 3, 2), null)
+})
+
+test('v2.2.0 expandPreviewTemplate simulates slots and keeps built-in vars visible during slot fill', () => {
+  const now = new Date(2026, 11, 11, 9, 30)
+
+  // Static text
+  const plain = expandPreviewTemplate('纯静态提示词', { now })
+  assert.equal(plain.hasDynamic, false)
+  assert.equal(plain.text, '纯静态提示词')
+
+  // Named slots only (should still qualify for simulated expand)
+  const slotsOnly = expandPreviewTemplate('重点检查 {{重点关注}} 与 {{输出格式}}', { slotPrefix: '待填', now })
+  assert.equal(slotsOnly.hasDynamic, true)
+  assert.deepEqual(slotsOnly.vars, [])
+  assert.deepEqual(slotsOnly.slots, ['重点关注', '输出格式'])
+  assert.equal(slotsOnly.text, '重点检查 [待填: 重点关注] 与 [待填: 输出格式]')
+
+  // Mixed built-ins + partially filled slots (must NOT swallow {{draft}} or {{cwd}} to empty string!)
+  const mixed = expandPreviewTemplate(
+    '日期 {{date}} 目录 {{cwd}}\n草稿：{{draft}}\n剪贴板：{{clipboard}}\n聚焦：{{焦点}} / {{受众}}',
+    {
+      draftLabel: '[当前草稿]',
+      clipLabel: '[剪贴板内容]',
+      cwd: '/Users/demo/app',
+      slotPrefix: '待填',
+      slots: { 焦点: '性能瓶颈', 受众: '' },
+      now
+    }
+  )
+  assert.equal(mixed.hasDynamic, true)
+  assert.equal(
+    mixed.text,
+    '日期 2026-12-11 目录 /Users/demo/app\n草稿：[当前草稿]\n剪贴板：[剪贴板内容]\n聚焦：性能瓶颈 / [待填: 受众]'
+  )
+
+  // Negative input guard
+  assert.equal(expandPreviewTemplate(null).text, '')
+  assert.equal(expandPreviewTemplate(null).hasDynamic, false)
+})
+
+test('v2.2.0 visibleTagSlice collapses cleanly without horizontal scroll and pins active overflow tag', () => {
+  const tags = ['t1', 't2', 't3', 't4', 't5', 't6', 't7', 't8', 't9', 't10']
+  assert.deepEqual(visibleTagSlice(tags.slice(0, 5), false, 8), { shown: ['t1', 't2', 't3', 't4', 't5'], hiddenCount: 0 })
+  assert.deepEqual(visibleTagSlice(tags, false, 8), { shown: tags.slice(0, 8), hiddenCount: 2 })
+  assert.deepEqual(visibleTagSlice(tags, true, 8), { shown: tags, hiddenCount: 0 })
+  // Active tag beyond limit stays visible at the tail of collapsed slice
+  const withActive = visibleTagSlice(tags, false, 8, 't10')
+  assert.equal(withActive.shown.length, 8)
+  assert.equal(withActive.shown[7], 't10')
+  assert.equal(withActive.hiddenCount, 2)
+})
+
+test('v2.2.0 tokenizeTemplateForHighlight preserves exact text while classifying builtin, slot, and empty braces', () => {
+  const src = '审查 {{ cwd }} 里的 {{目标文件}}，留空 {{ }}，时间 {{DATE}}！'
+  const segs = tokenizeTemplateForHighlight(src)
+  assert.equal(segs.map(s => s.raw).join(''), src)
+  assert.deepEqual(
+    segs.filter(s => s.kind !== 'text').map(s => [s.kind, s.raw]),
+    [
+      ['builtin', '{{ cwd }}'],
+      ['slot', '{{目标文件}}'],
+      ['invalid', '{{ }}'],
+      ['builtin', '{{DATE}}']
+    ]
+  )
+  assert.equal(tokenizeTemplateForHighlight('').length, 0)
+  assert.deepEqual(tokenizeTemplateForHighlight('纯文本'), [{ kind: 'text', raw: '纯文本' }])
+})
+
+test('v2.3.0 enhanced slot specs: defaults, select options, multiline, optional, deduplication, and serializer', () => {
+  const tpl = [
+    '风格：{{风格|犀利|专业|通俗}}（再次保持 {{风格}}）',
+    '格式：{{输出格式=Markdown表格}}',
+    '日志：{{报错日志:text}}',
+    '补充：{{补充说明?}}',
+    '模型选择：{{model|GPT|Claude}}'
+  ].join('\n')
+
+  const specs = detectSlotSpecs(tpl)
+  assert.deepEqual(specs.map(s => s.name), ['风格', '输出格式', '报错日志', '补充说明', 'model'])
+  assert.deepEqual(specs[0], { name: '风格', kind: 'select', options: ['犀利', '专业', '通俗'], defaultValue: '犀利', optional: false })
+  assert.deepEqual(specs[1], { name: '输出格式', kind: 'text', options: [], defaultValue: 'Markdown表格', optional: false })
+  assert.deepEqual(specs[2], { name: '报错日志', kind: 'multiline', options: [], defaultValue: '', optional: false })
+  assert.deepEqual(specs[3], { name: '补充说明', kind: 'text', options: [], defaultValue: '', optional: true })
+  // Built-in name with explicit slot modifier is treated as a slot, NOT swallowed as built-in
+  assert.equal(specs[4].kind, 'select')
+  assert.deepEqual(specs[4].options, ['GPT', 'Claude'])
+
+  // Initial values prefill defaults and first select option
+  assert.deepEqual(initialSlotValues(specs), {
+    风格: '犀利',
+    输出格式: 'Markdown表格',
+    报错日志: '',
+    补充说明: '',
+    model: 'GPT'
+  })
+
+  // Expansion replaces BOTH the full spec occurrence AND the short duplicate occurrence
+  const out = expandTemplate(tpl, { slots: { 风格: '专业', 输出格式: '列表', 报错日志: 'TypeError', 补充说明: '', model: 'Claude' } })
+  assert.equal(
+    out.text,
+    '风格：专业（再次保持 专业）\n格式：列表\n日志：TypeError\n补充：\n模型选择：Claude'
+  )
+
+  // Serializer round-trips cleanly
+  assert.equal(formatSlotToken({ name: '语气', kind: 'select', options: ['犀利', '专业'] }), '{{语气|犀利|专业}}')
+  assert.equal(formatSlotToken({ name: '备注', kind: 'multiline', optional: true }), '{{备注?:text}}')
+  assert.equal(formatSlotToken({ name: '格式', kind: 'text', defaultValue: '表格' }), '{{格式=表格}}')
+  assert.equal(parseSlotToken('date'), null)
+  assert.equal(parseSlotToken('   '), null)
+})
+
+test('v2.4.0 BUILTIN_VAR_SPECS groups everyday variables before workspace/context variables', () => {
+  const commonKeys = BUILTIN_VAR_SPECS.filter(s => s.group === 'common').map(s => s.key)
+  const contextKeys = BUILTIN_VAR_SPECS.filter(s => s.group === 'context').map(s => s.key)
+  assert.deepEqual(commonKeys, ['draft', 'clipboard', 'date', 'time', 'datetime', 'weekday'])
+  assert.deepEqual(contextKeys, ['project', 'model', 'cwd', 'profile', 'session'])
+})
+
+test('v2.3.0 mergeSlotHistory keeps top-3 recent text values and skips select/multiline/long/default values', () => {
+  const specs = [
+    { name: '文件', kind: 'text', defaultValue: 'README.md' },
+    { name: '风格', kind: 'select', options: ['犀利', '专业'], defaultValue: '犀利' },
+    { name: '日志', kind: 'multiline', defaultValue: '' }
+  ]
+  let h = {}
+  h = mergeSlotHistory(h, specs, { 文件: 'a.ts', 风格: '专业', 日志: 'stack trace' })
+  assert.deepEqual(h, { 文件: ['a.ts'] })
+  // Default value and overly long value are skipped
+  h = mergeSlotHistory(h, specs, { 文件: 'README.md' })
+  assert.deepEqual(h, { 文件: ['a.ts'] })
+  h = mergeSlotHistory(h, specs, { 文件: 'x'.repeat(200) })
+  assert.deepEqual(h, { 文件: ['a.ts'] })
+  // Deduplicates and caps at 3
+  h = mergeSlotHistory(h, specs, { 文件: 'b.ts' })
+  h = mergeSlotHistory(h, specs, { 文件: 'c.ts' })
+  h = mergeSlotHistory(h, specs, { 文件: 'd.ts' })
+  assert.deepEqual(h.文件, ['d.ts', 'c.ts', 'b.ts'])
+  h = mergeSlotHistory(h, specs, { 文件: 'b.ts' })
+  assert.deepEqual(h.文件, ['b.ts', 'd.ts', 'c.ts'])
 })
