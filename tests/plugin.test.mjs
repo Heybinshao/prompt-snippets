@@ -421,13 +421,13 @@ test('v2.3.0 exposes all 11 built-in variables including project/profile/model/w
     BUILTIN_VAR_SPECS.map(s => s.key).sort(),
     ['clipboard', 'cwd', 'date', 'datetime', 'draft', 'model', 'profile', 'project', 'session', 'time', 'weekday']
   )
-  assert.equal(projectNameFromCwd('/Users/xiebin/Projects/prompt-snippets/'), 'prompt-snippets')
+  assert.equal(projectNameFromCwd('/Users/you/Projects/prompt-snippets/'), 'prompt-snippets')
   assert.equal(projectNameFromCwd(''), '')
 
   const res = expandTemplate(
     'At {{datetime}} ({{weekday}}) in {{project}} [{{cwd}}] profile={{profile}} model={{model}} sid={{session}}',
     {
-      cwd: '/Users/xiebin/Projects/demo-app',
+      cwd: '/Users/you/Projects/demo-app',
       profile: 'chengxuyuan',
       model: 'claude-sonnet',
       session: 'sess-42',
@@ -437,7 +437,7 @@ test('v2.3.0 exposes all 11 built-in variables including project/profile/model/w
   )
   assert.equal(
     res.text,
-    'At 2026-12-11 08:05 (星期五) in demo-app [/Users/xiebin/Projects/demo-app] profile=chengxuyuan model=claude-sonnet sid=sess-42'
+    'At 2026-12-11 08:05 (星期五) in demo-app [/Users/you/Projects/demo-app] profile=chengxuyuan model=claude-sonnet sid=sess-42'
   )
   assert.equal(res.replacesDraft, false)
 
