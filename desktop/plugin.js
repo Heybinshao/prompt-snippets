@@ -1,5 +1,5 @@
 /**
- * Prompt Snippets v2.4.0 — custom composer prompt snippets for Hermes Desktop.
+ * Prompt Snippets v2.5.0 — custom composer prompt snippets for Hermes Desktop.
  * 100% SDK-only (@hermes/plugin-sdk + react), zero build step.
  */
 import {
