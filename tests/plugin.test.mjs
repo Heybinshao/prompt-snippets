@@ -107,6 +107,7 @@ const {
   projectNameFromCwd,
   tokenizeTemplateForHighlight,
   extractSlotCandidateFromSelection,
+  stepQuickActiveIndex,
   replaceSelectionWithSlot,
   BUILTIN_VAR_SPECS,
   analyzeImport,
@@ -613,4 +614,14 @@ test('v2.3.0 mergeSlotHistory keeps top-3 recent text values and skips select/mu
   assert.deepEqual(h.文件, ['d.ts', 'c.ts', 'b.ts'])
   h = mergeSlotHistory(h, specs, { 文件: 'b.ts' })
   assert.deepEqual(h.文件, ['b.ts', 'd.ts', 'c.ts'])
+})
+
+test('stepQuickActiveIndex clamps at top and bottom without wrapping around', () => {
+  assert.equal(stepQuickActiveIndex(0, -1, 5), 0)
+  assert.equal(stepQuickActiveIndex(0, 1, 5), 1)
+  assert.equal(stepQuickActiveIndex(3, 1, 5), 4)
+  assert.equal(stepQuickActiveIndex(4, 1, 5), 4)
+  assert.equal(stepQuickActiveIndex(4, -1, 5), 3)
+  assert.equal(stepQuickActiveIndex(0, 1, 1), 0)
+  assert.equal(stepQuickActiveIndex(0, 1, 0), 0)
 })

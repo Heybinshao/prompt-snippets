@@ -1475,6 +1475,12 @@ export function isComposerHostVisible(el) {
   return true
 }
 
+export function stepQuickActiveIndex(current, dir, count) {
+  if (!Number.isFinite(count) || count <= 0) return 0
+  const cur = Number.isFinite(current) ? current : 0
+  return Math.max(0, Math.min(count - 1, cur + dir))
+}
+
 // Sync QuickPicker's invisible PopoverTrigger to `[data-slot="composer-root"]`
 // so both `side="top"` and flipped `side="bottom"` match official `/` 1:1.
 export function computeQuickAnchorMetrics(anchorEl) {
@@ -1616,31 +1622,45 @@ const S = {
   tagInlineInput: { flex: 1, minWidth: '88px', border: 'none', outline: 'none', background: 'transparent', color: 'var(--foreground)', fontSize: '0.78rem', padding: '2px 0' },
   monoTa: { flex: 1, minHeight: '180px', resize: 'none', fontFamily: 'var(--dt-font-mono)', fontSize: '0.8125rem', lineHeight: 1.65, padding: '12px 14px' },
   qpPopover: {
-    ...COL, width: '23rem', maxWidth: 'calc(100vw - 1rem)',
-    maxHeight: 'min(27rem, var(--radix-popover-content-available-height, calc(100vh - 1rem)))',
-    overflow: 'hidden', padding: '4px', borderRadius: 'calc(var(--radius-scalar) * 1rem)',
+    ...COL, width: '46rem', maxWidth: 'calc(100vw - 1.5rem)',
+    height: 'min(25rem, var(--radix-popover-content-available-height, calc(100vh - 1.5rem)))',
+    maxHeight: 'min(25rem, var(--radix-popover-content-available-height, calc(100vh - 1.5rem)))',
+    overflow: 'hidden', padding: '6px', borderRadius: 'calc(var(--radius-scalar) * 1rem)',
     border: '1px solid color-mix(in oklab, var(--dt-border) 65%, transparent)',
-    background: 'color-mix(in srgb, var(--dt-card) 78%, transparent)',
+    background: 'color-mix(in srgb, var(--dt-card) 82%, transparent)',
     backdropFilter: 'blur(0.75rem) saturate(1.12)', WebkitBackdropFilter: 'blur(0.75rem) saturate(1.12)',
     fontSize: 'var(--conversation-tool-font-size)', color: 'var(--popover-foreground)'
   },
+  qpPopoverNarrow: { width: '23rem', maxWidth: 'calc(100vw - 1rem)' },
   qpInputRow: { ...ROW, gap: '8px', flexShrink: 0, padding: '4px 8px 6px', borderBottom: '1px solid color-mix(in oklab, var(--dt-border) 65%, transparent)' },
-  qpTagStrip: { ...ROW, flexWrap: 'wrap', gap: '4px', flexShrink: 0, padding: '4px 6px 2px' },
+  qpTagStrip: { ...ROW, flexWrap: 'wrap', gap: '4px', flexShrink: 0, padding: '5px 6px 2px' },
   qpTagChip: { cursor: 'pointer', font: 'inherit', fontSize: '0.68rem', lineHeight: 1.35, padding: '1px 6px', borderRadius: '4px', border: BORDER_T, background: 'transparent', color: 'var(--ui-text-tertiary)', flexShrink: 0 },
   qpTagChipOn: { borderColor: 'var(--foreground)', color: 'var(--foreground)', background: 'var(--ui-row-active-background)', fontWeight: 500 },
   qpInput: { flex: 1, minWidth: 0, font: 'inherit', color: 'var(--foreground)', background: 'transparent', border: 'none', outline: 'none', padding: 0 },
-  qpList: { ...COL, gap: '2px', flex: 1, marginTop: '2px', overflowY: 'auto', overscrollBehavior: 'contain', minHeight: '88px' },
-  qpRow: { ...ROW, flexShrink: 0, gap: '8px', width: '100%', padding: '5px 8px', borderRadius: 'calc(var(--radius-scalar) * 0.625rem)', background: 'transparent', border: 'none', cursor: 'default', userSelect: 'none', textAlign: 'left', font: 'inherit', color: 'inherit', transition: 'background-color 100ms ease-out, color 100ms ease-out' },
+  qpBody: { display: 'flex', flex: 1, minHeight: 0, overflow: 'hidden', gap: '6px', marginTop: '4px' },
+  qpLeftCol: { ...COL, width: '44%', minWidth: 0, flexShrink: 0, paddingRight: '6px', borderRight: '1px solid color-mix(in oklab, var(--dt-border) 55%, transparent)' },
+  qpLeftColFull: { ...COL, flex: 1, minWidth: 0 },
+  qpList: { ...COL, gap: '2px', flex: 1, minHeight: 0, overflowY: 'auto', overscrollBehavior: 'contain' },
+  qpRow: { ...ROW, flexShrink: 0, gap: '8px', width: '100%', padding: '6px 8px', borderRadius: 'calc(var(--radius-scalar) * 0.625rem)', background: 'transparent', border: 'none', cursor: 'default', userSelect: 'none', textAlign: 'left', font: 'inherit', color: 'inherit', transition: 'background-color 100ms ease-out, color 100ms ease-out' },
   qpRowOn: { background: 'var(--ui-bg-tertiary)', color: 'var(--foreground)' },
   qpIcon: { display: 'grid', placeItems: 'center', width: '16px', height: '16px', flexShrink: 0, color: 'var(--ui-text-tertiary)' },
-  qpName: { flexShrink: 1, fontWeight: 500, lineHeight: '1.25rem', color: 'var(--foreground)', ...TRUNC },
+  qpName: { flex: 1, fontWeight: 500, lineHeight: '1.25rem', color: 'var(--foreground)', ...TRUNC },
   qpDesc: { flex: 1, lineHeight: '1.25rem', color: 'var(--ui-text-tertiary)', ...TRUNC },
   qpMicroAuto: { fontSize: '0.62rem', padding: '0 4px', borderRadius: '3px', border: `1px solid ${ACCENT_AUTO_BORDER}`, background: ACCENT_AUTO_BG, color: ACCENT_AUTO, flexShrink: 0, lineHeight: 1.45, fontWeight: 500 },
   qpMicroSlot: { fontSize: '0.62rem', padding: '0 4px', borderRadius: '3px', border: `1px dashed ${ACCENT_SLOT_BORDER}`, background: ACCENT_SLOT_BG, color: ACCENT_SLOT, flexShrink: 0, lineHeight: 1.45, fontWeight: 500 },
-  qpPreview: { ...COL, gap: '4px', flexShrink: 0, marginTop: '4px', padding: '6px 8px', borderRadius: 'calc(var(--radius-scalar) * 0.5rem)', background: 'color-mix(in srgb, var(--ui-bg-secondary) 72%, transparent)', border: BORDER_T, fontSize: '0.72rem', lineHeight: 1.45, color: 'var(--ui-text-secondary)', maxHeight: '6rem', overflow: 'hidden' },
+  qpRightCol: { ...COL, flex: 1, minWidth: 0, overflow: 'hidden', padding: '2px 4px', gap: '8px' },
+  qpPreviewHead: { ...COL, gap: '3px', flexShrink: 0, paddingBottom: '6px', borderBottom: '1px solid color-mix(in oklab, var(--dt-border) 50%, transparent)' },
+  qpPreviewTitleRow: { ...ROW, justifyContent: 'space-between', gap: '8px', minWidth: 0 },
+  qpPreviewTitle: { flex: 1, fontSize: '0.82rem', fontWeight: 600, lineHeight: 1.35, color: 'var(--foreground)', ...TRUNC },
+  qpPreviewDesc: { fontSize: '0.72rem', lineHeight: 1.4, color: 'var(--ui-text-tertiary)', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' },
+  qpPreviewTagRow: { ...ROW, gap: '4px', flexWrap: 'wrap', marginTop: '2px' },
+  qpPreviewTag: { fontSize: '0.64rem', lineHeight: 1.35, padding: '0 5px', borderRadius: '4px', border: BORDER_T, color: 'var(--ui-text-tertiary)', background: 'color-mix(in srgb, var(--ui-bg-secondary) 60%, transparent)' },
+  qpPreviewBody: { flex: 1, minHeight: 0, overflowY: 'auto', overscrollBehavior: 'contain', padding: '8px 10px', borderRadius: 'calc(var(--radius-scalar) * 0.5rem)', background: 'color-mix(in srgb, var(--ui-bg-secondary) 68%, transparent)', border: BORDER_T, fontSize: '0.76rem', lineHeight: 1.55, color: 'var(--ui-text-secondary)', whiteSpace: 'pre-wrap', wordBreak: 'break-word', fontFamily: 'var(--dt-font-mono)' },
+  qpPreviewMeta: { ...ROW, gap: '4px', flexWrap: 'wrap', flexShrink: 0 },
+  qpPreviewEmpty: { flex: 1, display: 'grid', placeItems: 'center', fontSize: '0.75rem', color: 'var(--ui-text-tertiary)', textAlign: 'center', padding: '12px' },
   qpSlotPreview: { flexShrink: 0, padding: '8px 10px', borderRadius: 'calc(var(--radius-scalar) * 0.5rem)', background: 'color-mix(in srgb, var(--ui-bg-secondary) 72%, transparent)', border: BORDER_T, fontSize: '0.72rem', lineHeight: 1.5, color: 'var(--ui-text-secondary)', maxHeight: '7.5rem', overflowY: 'auto', overscrollBehavior: 'contain' },
-  qpPreviewText: { display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden', whiteSpace: 'pre-wrap', wordBreak: 'break-word' },
-  qpHints: { ...ROW, justifyContent: 'space-between', gap: '8px', flexShrink: 0, marginTop: '4px', padding: '4px 8px 2px', borderTop: '1px solid color-mix(in oklab, var(--dt-border) 50%, transparent)', fontSize: '0.65rem', color: 'var(--ui-text-tertiary)' },
+  qpSlotPreviewPane: { flex: 1, minHeight: 0, overflowY: 'auto', overscrollBehavior: 'contain', padding: '8px 10px', borderRadius: 'calc(var(--radius-scalar) * 0.5rem)', background: 'color-mix(in srgb, var(--ui-bg-secondary) 68%, transparent)', border: BORDER_T, fontSize: '0.75rem', lineHeight: 1.55, color: 'var(--ui-text-secondary)' },
+  qpHints: { ...ROW, justifyContent: 'space-between', gap: '8px', flexShrink: 0, marginTop: '4px', padding: '5px 8px 2px', borderTop: '1px solid color-mix(in oklab, var(--dt-border) 50%, transparent)', fontSize: '0.66rem', color: 'var(--ui-text-tertiary)' },
   qpIconBtn: { background: 'transparent', border: 'none', cursor: 'pointer', color: 'var(--ui-text-tertiary)', display: 'inline-flex', alignItems: 'center', padding: '2px', borderRadius: '4px', flexShrink: 0 }
 }
 
@@ -2868,11 +2888,13 @@ function QuickPicker({ claimed }) {
   const [qpSendArmed, setQpSendArmed] = useState(false)
   const [liveDraftLen, setLiveDraftLen] = useState(null)
   const [anchorBox, setAnchorBox] = useState(null)
+  const [narrowQp, setNarrowQp] = useState(false)
   const anchorRef = useRef(null)
   const inputRef = useRef(null)
   const slotFirstRef = useRef(null)
   const listRef = useRef(null)
   const outsideRef = useRef(false)
+  const lastPointerRef = useRef({ x: -1, y: -1 })
 
   const snippets = useMemo(() => (show ? loadSnippets() : []), [show, version])
   const quickTags = useMemo(() => {
@@ -2893,6 +2915,8 @@ function QuickPicker({ claimed }) {
     const el = anchorRef.current
     if (!el) return
     if (!isComposerHostVisible(el)) { $quickOpen.set(false); return }
+    const vw = typeof window !== 'undefined' ? window.innerWidth : 1024
+    setNarrowQp(vw < 560)
     const n = computeQuickAnchorMetrics(el)
     setAnchorBox(p => (p && p.left === n.left && p.top === n.top && p.height === n.height && p.edge === n.edge && p.gap === n.gap ? p : n))
   }, [])
@@ -2905,6 +2929,7 @@ function QuickPicker({ claimed }) {
   useEffect(() => {
     if (!show) return
     setQuery(''); setActiveTag(null); setTagsExpanded(false); setActive(0); setSlotTarget(null); setQpSendArmed(false); outsideRef.current = false
+    lastPointerRef.current = { x: -1, y: -1 }
     let alive = true
     const c = sdkComposer()
     if (c) {
@@ -3010,7 +3035,7 @@ function QuickPicker({ claimed }) {
       h(PopoverContent, {
         key: 'content', variant: 'menu', className: 'shadow-nous z-(--z-modal-popover)',
         align: 'start', side: 'top', sideOffset: box ? box.gap : 4, collisionPadding: box ? box.edge : 8,
-        style: S.qpPopover,
+        style: narrowQp ? { ...S.qpPopover, ...S.qpPopoverNarrow } : S.qpPopover,
         onOpenAutoFocus: e => { e.preventDefault(); (slotTarget ? slotFirstRef.current : inputRef.current)?.focus() },
         onCloseAutoFocus: e => e.preventDefault(),
         onInteractOutside: () => { outsideRef.current = true },
@@ -3032,38 +3057,57 @@ function QuickPicker({ claimed }) {
                 }
                 void executePick(slotTarget.sn, { mode: slotTarget.mode, copyOnly: slotTarget.copyOnly, submit: true, slots: slotTarget.values, specs: slotTarget.specs })
               }
-              return h('div', { key: 'slot-view', style: { ...COL, gap: '8px', padding: '4px 6px' } },
-                h('div', { key: 'sh', style: { ...ROW, gap: '6px', borderBottom: BORDER_T, paddingBottom: '6px' } },
+              const simulatedPreview = renderSimulatedWithPills(slotTarget.sn.text, {
+                draftLabel: liveDraftLen > 0 ? t('manage.draftWrapCount').replace('{n}', String(liveDraftLen)) : t('manage.simDraftLabel'),
+                clipLabel: t('manage.simClipLabel'),
+                cwd: sdkCwd() || '/path/to/workspace',
+                profile: sdkProfile() || 'default',
+                model: sdkModel() || 'main-model',
+                session: sdkStoredSessionId() || 'session-id',
+                slotPrefix: t('manage.slotSimPrefix'),
+                slots: slotTarget.values
+              })
+              const slotFieldsEl = h('div', {
+                key: 'fields',
+                style: narrowQp
+                  ? { display: 'block', flex: 1, minHeight: 0, overflowY: 'auto', overscrollBehavior: 'contain' }
+                  : { ...COL, gap: '8px', flex: 1, minHeight: 0, overflowY: 'auto', overscrollBehavior: 'contain', paddingRight: '2px' }
+              },
+                h('div', { style: { ...COL, gap: '8px' } },
+                  ...slotTarget.specs.map((spec, idx) => h(SlotFieldControl, {
+                    key: spec.name, spec, compact: true,
+                    value: slotTarget.values[spec.name] || '',
+                    recentValues: qpHist[spec.name] || [],
+                    firstRef: idx === 0 ? slotFirstRef : null,
+                    missingWarn: qpSendArmed && qpMissingSet.has(spec.name),
+                    onChange: val => setSlotTarget(prev => (prev ? { ...prev, values: { ...prev.values, [spec.name]: val } } : prev)),
+                    onEnter: () => (slotTarget.submit ? doSend() : doInsert()),
+                    onCmdEnter: doSend,
+                    t
+                  }))
+                )
+              )
+              return h('div', { key: 'slot-view', style: { ...COL, flex: 1, minHeight: 0, gap: '6px', padding: '2px 4px' } },
+                h('div', { key: 'sh', style: { ...ROW, gap: '6px', borderBottom: BORDER_T, paddingBottom: '6px', flexShrink: 0 } },
                   h('button', { key: 'bk', type: 'button', title: t('quick.slotBack'), style: S.qpIconBtn, onClick: () => { setSlotTarget(null); requestAnimationFrame(() => inputRef.current?.focus()) } }, h(Codicon, { name: 'arrow-left', size: '0.8rem' })),
                   h('span', { key: 'ttl', style: { ...S.qpName, flex: 1 } }, slotTarget.sn.label)
                 ),
-                h('div', { key: 'fields', style: { display: 'block', maxHeight: '13rem', overflowY: 'auto', overscrollBehavior: 'contain' } },
-                  h('div', { style: { ...COL, gap: '8px' } },
-                    ...slotTarget.specs.map((spec, idx) => h(SlotFieldControl, {
-                      key: spec.name, spec, compact: true,
-                      value: slotTarget.values[spec.name] || '',
-                      recentValues: qpHist[spec.name] || [],
-                      firstRef: idx === 0 ? slotFirstRef : null,
-                      missingWarn: qpSendArmed && qpMissingSet.has(spec.name),
-                      onChange: val => setSlotTarget(prev => (prev ? { ...prev, values: { ...prev.values, [spec.name]: val } } : prev)),
-                      onEnter: () => (slotTarget.submit ? doSend() : doInsert()),
-                      onCmdEnter: doSend,
-                      t
-                    }))
-                  )
-                ),
-                h('div', { key: 'spv', style: S.qpSlotPreview },
-                  h('pre', { style: { ...S.pre, fontSize: '0.72rem', lineHeight: 1.5 } }, renderSimulatedWithPills(slotTarget.sn.text, {
-                    draftLabel: liveDraftLen > 0 ? t('manage.draftWrapCount').replace('{n}', String(liveDraftLen)) : t('manage.simDraftLabel'),
-                    clipLabel: t('manage.simClipLabel'),
-                    cwd: sdkCwd() || '/path/to/workspace',
-                    profile: sdkProfile() || 'default',
-                    model: sdkModel() || 'main-model',
-                    session: sdkStoredSessionId() || 'session-id',
-                    slotPrefix: t('manage.slotSimPrefix'),
-                    slots: slotTarget.values
-                  }))
-                ),
+                narrowQp
+                  ? [
+                      slotFieldsEl,
+                      h('div', { key: 'spv', style: S.qpSlotPreview },
+                        h('pre', { style: { ...S.pre, fontSize: '0.72rem', lineHeight: 1.5 } }, simulatedPreview)
+                      )
+                    ]
+                  : h('div', { key: 'slot-body', style: S.qpBody },
+                      h('div', { key: 'slot-left', style: S.qpLeftCol }, slotFieldsEl),
+                      h('div', { key: 'slot-right', style: S.qpRightCol },
+                        h('div', { key: 'spv-hd', style: { fontSize: '0.7rem', fontWeight: 600, color: 'var(--ui-text-tertiary)', flexShrink: 0 } }, t('quick.previewLabel')),
+                        h('div', { key: 'spv', style: S.qpSlotPreviewPane },
+                          h('pre', { style: { ...S.pre, fontSize: '0.75rem', lineHeight: 1.55 } }, simulatedPreview)
+                        )
+                      )
+                    ),
                 h('div', { key: 'sft', style: S.qpHints },
                   h('span', { key: 'h', style: qpSendArmed ? { color: ACCENT_ERR } : undefined },
                     qpSendArmed ? t('manage.slotEmptyWarn').replace('{n}', String(qpMissing.length)) : t('quick.slotFillHint')
@@ -3100,7 +3144,10 @@ function QuickPicker({ claimed }) {
                     const nextDir = e.key === 'ArrowDown' || (e.ctrlKey && e.key === 'n') ? 1 : e.key === 'ArrowUp' || (e.ctrlKey && e.key === 'p') ? -1 : 0
                     if (nextDir) {
                       e.preventDefault()
-                      if (items.length) { const next = (active + nextDir + items.length) % items.length; setActive(next); requestAnimationFrame(() => scrollActive(next)) }
+                      if (items.length) {
+                        const next = stepQuickActiveIndex(active, nextDir, items.length)
+                        if (next !== active) { setActive(next); requestAnimationFrame(() => scrollActive(next)) }
+                      }
                     } else if (isImeSafeEnter(e)) {
                       e.preventDefault()
                       const sn = items[active]
@@ -3130,45 +3177,71 @@ function QuickPicker({ claimed }) {
                   onClick: () => { setTagsExpanded(false); inputRef.current?.focus() }
                 }, t('manage.tagsLess')) : null
               ) : null,
-              h('div', { key: 'list', ref: listRef, style: S.qpList },
-                items.length === 0
-                  ? h('div', { key: 'empty', style: { padding: '14px 0', textAlign: 'center', fontSize: '0.75rem', color: 'var(--ui-text-tertiary)' } }, t('quick.empty'))
-                  : items.map((sn, i) => {
-                      const vars = detectTemplateVars(sn.text)
-                      const slots = detectNamedSlots(sn.text)
-                      return h('button', {
-                        key: sn.id, type: 'button', title: sn.description || sn.label,
-                        style: i === active ? { ...S.qpRow, ...S.qpRowOn } : S.qpRow,
-                        onMouseMove: () => { if (active !== i) setActive(i) },
-                        onClick: e => {
-                          if (e.metaKey || e.ctrlKey) pick(sn, { submit: true })
-                          else if (e.shiftKey) pick(sn, { copyOnly: true })
-                          else pick(sn, { mode: e.altKey ? 'inline' : 'block' })
-                        }
-                      },
-                        h('span', { key: 'ic', 'aria-hidden': 'true', style: { ...S.qpIcon, color: sn.pinned ? 'var(--primary)' : 'var(--ui-text-tertiary)' } },
-                          h(Codicon, { name: sn.pinned ? 'pinned' : 'comment-discussion', size: '0.875rem' })
+              h('div', { key: 'body', style: S.qpBody },
+                h('div', { key: 'left', style: narrowQp ? S.qpLeftColFull : S.qpLeftCol },
+                  h('div', { key: 'list', ref: listRef, style: S.qpList },
+                    items.length === 0
+                      ? h('div', { key: 'empty', style: { padding: '14px 0', textAlign: 'center', fontSize: '0.75rem', color: 'var(--ui-text-tertiary)' } }, t('quick.empty'))
+                      : items.map((sn, i) => {
+                          const vars = detectTemplateVars(sn.text)
+                          const slots = detectNamedSlots(sn.text)
+                          return h('button', {
+                            key: sn.id, type: 'button', title: sn.description || sn.label,
+                            style: i === active ? { ...S.qpRow, ...S.qpRowOn } : S.qpRow,
+                            onMouseMove: e => {
+                              const lp = lastPointerRef.current
+                              if (lp.x === e.clientX && lp.y === e.clientY) return
+                              lp.x = e.clientX
+                              lp.y = e.clientY
+                              if (active !== i) setActive(i)
+                            },
+                            onClick: e => {
+                              if (e.metaKey || e.ctrlKey) pick(sn, { submit: true })
+                              else if (e.shiftKey) pick(sn, { copyOnly: true })
+                              else pick(sn, { mode: e.altKey ? 'inline' : 'block' })
+                            }
+                          },
+                            h('span', { key: 'ic', 'aria-hidden': 'true', style: { ...S.qpIcon, color: sn.pinned ? 'var(--primary)' : 'var(--ui-text-tertiary)' } },
+                              h(Codicon, { name: sn.pinned ? 'pinned' : 'comment-discussion', size: '0.875rem' })
+                            ),
+                            h('span', { key: 'name', style: S.qpName }, renderHighlightedLabel(sn.label, queryTokens)),
+                            vars.length > 0 ? h('span', { key: 'mv', style: S.qpMicroAuto, title: `${t('manage.varsLabel')}：${formatAutoVarSummary(vars, t)}` }, formatAutoBadgeText(vars, t)) : null,
+                            slots.length > 0 ? h('span', { key: 'ms', style: S.qpMicroSlot, title: `${t('manage.slotsLabel')}：${slots.map(s => `{{${s}}}`).join('、')}` }, formatSlotBadgeText(slots, t)) : null
+                          )
+                        })
+                  )
+                ),
+                !narrowQp ? h('div', { key: 'right', style: S.qpRightCol },
+                  currentItem
+                    ? [
+                        h('div', { key: 'phd', style: S.qpPreviewHead },
+                          h('div', { key: 'ptl', style: S.qpPreviewTitleRow },
+                            h('span', { key: 't', style: S.qpPreviewTitle, title: currentItem.label }, currentItem.label),
+                            h('button', {
+                              key: 'ed', type: 'button', title: `${t('manage.edit')} (⌘E)`, style: S.qpIconBtn,
+                              onClick: () => openManagerView({ editId: currentItem.id })
+                            }, h(Codicon, { name: 'edit', size: '0.78rem' }))
+                          ),
+                          currentItem.description ? h('div', { key: 'pd', style: S.qpPreviewDesc }, currentItem.description) : null,
+                          (currentItem.tags && currentItem.tags.length > 0) ? h('div', { key: 'ptg', style: S.qpPreviewTagRow },
+                            ...currentItem.tags.map(tg => h('span', { key: tg, style: S.qpPreviewTag }, `#${tg}`))
+                          ) : null
                         ),
-                        h('span', { key: 'name', style: S.qpName }, renderHighlightedLabel(sn.label, queryTokens)),
-                        sn.description ? h('span', { key: 'desc', style: S.qpDesc }, sn.description) : null,
-                        vars.length > 0 ? h('span', { key: 'mv', style: S.qpMicroAuto, title: `${t('manage.varsLabel')}：${formatAutoVarSummary(vars, t)}` }, formatAutoBadgeText(vars, t)) : null,
-                        slots.length > 0 ? h('span', { key: 'ms', style: S.qpMicroSlot, title: `${t('manage.slotsLabel')}：${slots.map(s => `{{${s}}}`).join('、')}` }, formatSlotBadgeText(slots, t)) : null
-                      )
-                    })
-              ),
-              currentItem ? h('div', { key: 'preview', style: S.qpPreview },
-                h('div', { key: 'pt', style: S.qpPreviewText }, renderTextWithTokenPills(currentItem.text)),
-                (currentVars.length > 0 || currentSlots.length > 0) ? h('div', { key: 'meta', style: { ...ROW, gap: '4px', flexWrap: 'wrap', paddingTop: '3px', borderTop: BORDER_T } },
-                  currentHasDraft ? h('span', { key: 'dw', style: { ...S.qpMicroAuto, fontSize: '0.62rem' } },
-                    `↳ ${liveDraftLen === null ? t('quick.willWrapDraft') : liveDraftLen > 0 ? t('manage.draftWrapCount').replace('{n}', String(liveDraftLen)) : t('manage.draftWrapEmpty')}`
-                  ) : null,
-                  ...currentVars.filter(v => v !== 'draft').map(v => {
-                    const spec = BUILTIN_VAR_MAP.get(v)
-                    return h('span', { key: `qv-${v}`, style: { ...S.tokBuiltin, fontSize: '0.62rem' } }, spec ? `{{${v}}} ${t(spec.labelKey)}` : `{{${v}}}`)
-                  }),
-                  ...currentSlots.map(s => h('span', { key: `qs-${s}`, style: { ...S.tokSlot, fontSize: '0.62rem' } }, `{{${s}}}`))
+                        h('div', { key: 'pbd', style: S.qpPreviewBody }, renderTextWithTokenPills(currentItem.text)),
+                        (currentVars.length > 0 || currentSlots.length > 0) ? h('div', { key: 'pmeta', style: S.qpPreviewMeta },
+                          currentHasDraft ? h('span', { key: 'dw', style: { ...S.qpMicroAuto, fontSize: '0.62rem' } },
+                            `↳ ${liveDraftLen === null ? t('quick.willWrapDraft') : liveDraftLen > 0 ? t('manage.draftWrapCount').replace('{n}', String(liveDraftLen)) : t('manage.draftWrapEmpty')}`
+                          ) : null,
+                          ...currentVars.filter(v => v !== 'draft').map(v => {
+                            const spec = BUILTIN_VAR_MAP.get(v)
+                            return h('span', { key: `qv-${v}`, style: { ...S.tokBuiltin, fontSize: '0.62rem' } }, spec ? `{{${v}}} ${t(spec.labelKey)}` : `{{${v}}}`)
+                          }),
+                          ...currentSlots.map(s => h('span', { key: `qs-${s}`, style: { ...S.tokSlot, fontSize: '0.62rem' } }, `{{${s}}}`))
+                        ) : null
+                      ]
+                    : h('div', { key: 'pempty', style: S.qpPreviewEmpty }, t('quick.empty'))
                 ) : null
-              ) : null,
+              ),
               h('div', { key: 'hints', style: S.qpHints }, h('span', { key: 'ht' }, t('quick.hints')))
             ]
       )
