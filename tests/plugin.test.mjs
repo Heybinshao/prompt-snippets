@@ -429,7 +429,7 @@ test('v2.3.0 exposes all 11 built-in variables including project/profile/model/w
     'At {{datetime}} ({{weekday}}) in {{project}} [{{cwd}}] profile={{profile}} model={{model}} sid={{session}}',
     {
       cwd: '/Users/you/Projects/demo-app',
-      profile: 'chengxuyuan',
+      profile: 'analyst',
       model: 'claude-sonnet',
       session: 'sess-42',
       now: new Date(2026, 11, 11, 8, 5), // 2026-12-11 is Friday
@@ -438,7 +438,7 @@ test('v2.3.0 exposes all 11 built-in variables including project/profile/model/w
   )
   assert.equal(
     res.text,
-    'At 2026-12-11 08:05 (星期五) in demo-app [/Users/you/Projects/demo-app] profile=chengxuyuan model=claude-sonnet sid=sess-42'
+    'At 2026-12-11 08:05 (星期五) in demo-app [/Users/you/Projects/demo-app] profile=analyst model=claude-sonnet sid=sess-42'
   )
   assert.equal(res.replacesDraft, false)
 
